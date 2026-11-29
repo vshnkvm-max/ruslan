@@ -11,21 +11,28 @@ const dateTime = new Intl.DateTimeFormat('ru-RU',{
   day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'
 });
 const telegram=window.Telegram?.WebApp;
+const storageKey='admin-miniapp-session';
+let session='';
+try {session=sessionStorage.getItem(storageKey)||'';}catch { /* Storage is optional in embedded browsers. */ }
 const state={
   section:new URLSearchParams(location.search).get('tab')==='orders'?'orders':'analytics',period:'month',date:reportToday(),measure:'revenue',
   productQuery:'',category:'',journalType:'all',journalQuery:'',
-  report:null,products:[],journal:[],suppliers:[],operator:false,loaded:false,request:null,displayedPeriod:null,displayedDate:null,
+  report:null,products:[],journal:[],suppliers:[],loaded:false,request:null,displayedPeriod:null,displayedDate:null,
   orderTab:'new',orders:[],counts:{},orderNext:null,orderRequest:null,orderLoaded:false,orderPending:false
 };
 
 async function api(route,payload,controller=new AbortController()) {
+  const currentSession=session;
+  const headers={'Content-Type':'application/json'};
+  if(route!=='login'&&currentSession)headers.Authorization='Bearer '+currentSession;
   const timeout=setTimeout(()=>controller.abort(),15000);
   try {
     const response=await fetch('/api/admin-miniapp/'+route,{
-      method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({init_data:telegram.initData,...payload}),signal:controller.signal
+      method:'POST',credentials:'omit',headers,
+      body:JSON.stringify(payload),signal:controller.signal
     });
     const result=await response.json();
+    if(response.status===401&&route!=='login'&&session===currentSession)showLogin(result.error);
     if(!response.ok)throw new Error(result.error||'Не удалось загрузить данные.');
     return result;
   } catch(error) {
@@ -42,6 +49,31 @@ function notice(text) {
   status.hidden=!text;
 }
 
+function rememberSession(value) {
+  session=value;
+  try {
+    if(value)sessionStorage.setItem(storageKey,value);
+    else sessionStorage.removeItem(storageKey);
+  }catch { /* Keep the session in memory when storage is unavailable. */ }
+}
+
+function showLogin(message='') {
+  rememberSession('');
+  state.request?.abort();
+  state.orderRequest?.abort();
+  Object.assign(state,{loaded:false,request:null,orderRequest:null,report:null,products:[],journal:[],suppliers:[],
+    orderLoaded:false,orders:[],counts:{},orderNext:null});
+  const content=$('#report-content');
+  content.replaceChildren();
+  content.removeAttribute('aria-busy');
+  $('#document-sheet').close();
+  $('#report-nav').hidden=true;
+  $('#report-header-actions').hidden=true;
+  $('#section-title').textContent='Вход в админку';
+  $('#admin-login').hidden=false;
+  notice(message);
+}
+
 function renderAnalytics() {
   const {metrics,warehouse,orders,labels,buckets}=state.report;
   return `<section class="report-panel">
@@ -55,7 +87,7 @@ function renderAnalytics() {
     ${statisticsChart(buckets.map(bucket=>bucket[state.measure]),labels)}
   </section>
   <section class="report-panel">
-    <div class="panel-heading"><h2>Заказы</h2>${state.operator?'<button type="button" class="quiet-button" data-open-orders>Открыть</button>':''}</div>
+    <div class="panel-heading"><h2>Заказы</h2><button type="button" class="quiet-button" data-open-orders>Открыть</button></div>
     <dl class="report-facts"><div><dt>Новые</dt><dd>${units(orders.new)}</dd></div><div><dt>В работе</dt><dd>${units(orders.accepted)}</dd></div></dl>
   </section>
   <section class="report-panel">
@@ -130,7 +162,7 @@ function renderOrders() {
 }
 
 async function loadOrders({more=false,quiet=false}={}) {
-  if(!state.operator||state.orderPending)return;
+  if(!state.loaded||state.orderPending)return;
   if(quiet&&(state.orderRequest||state.orders.length>40))return;
   state.orderRequest?.abort();
   const request=new AbortController();
@@ -199,6 +231,7 @@ function render() {
 }
 
 async function load(includeLists=!state.loaded) {
+  if(!session)return;
   state.request?.abort();
   const request=new AbortController();
   state.request=request;
@@ -214,16 +247,12 @@ async function load(includeLists=!state.loaded) {
     if(includeLists){
       state.products=result.products;
       state.journal=result.journal;
-      state.operator=Boolean(result.operator);
-      state.suppliers=result.suppliers??[];
-      $('#new-document').hidden=!state.operator;
-      $('#report-nav [data-section=orders]').hidden=!state.operator;
-      $('#report-nav').classList.toggle('operator-nav',state.operator);
-      if(!state.operator&&state.section==='orders')state.section='analytics';
+      state.suppliers=result.suppliers;
       if(!state.products.some(product=>product.category===state.category))state.category='';
     }
     state.loaded=true;
     notice('');
+    $('#admin-login').hidden=true;
     $('#report-nav').hidden=false;
     render();
     if(state.section==='orders')void loadOrders();
@@ -287,6 +316,32 @@ $('#report-content').addEventListener('change',event=>{
   if(event.target.id==='journal-type'){state.journalType=event.target.value;renderJournalRows();}
 });
 $('#reload').addEventListener('click',()=>void load(true));
+$('#admin-login').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const form=event.currentTarget;
+  const button=form.querySelector('button');
+  if(button.disabled)return;
+  const credentials=Object.fromEntries(new FormData(form));
+  button.disabled=true;
+  notice('');
+  try {
+    const result=await api('login',credentials);
+    rememberSession(result.session);
+    form.reset();
+    $('#report-header-actions').hidden=false;
+    await load(true);
+  }catch(error) {notice(error.message);}
+  finally {button.disabled=false;}
+});
+$('#logout').addEventListener('click',async event=>{
+  const button=event.currentTarget;
+  button.disabled=true;
+  try {
+    await api('logout',{});
+    showLogin();
+  }catch(error) {if(session)notice(error.message);}
+  finally {button.disabled=false;}
+});
 setInterval(()=>{if(state.section==='orders'&&!document.hidden)void loadOrders({quiet:true});},10000);
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden&&state.section==='orders')void loadOrders({quiet:true});
@@ -295,7 +350,8 @@ document.addEventListener('visibilitychange',()=>{
 telegram?.ready?.();
 telegram?.expand?.();
 try { telegram?.setHeaderColor?.('#111418'); } catch { /* Older clients use the document theme. */ }
-if(telegram?.initData){
-  $('#reload').hidden=false;
+if(session){
+  $('#report-header-actions').hidden=false;
+  notice('Загрузка панели…');
   void load();
-} else notice('Откройте отчёты из меню бота в Telegram.');
+}else showLogin();

@@ -14,15 +14,24 @@
   <div class="report-app">
     <header class="report-header">
       <h1 id="section-title">Аналитика</h1>
-      <button type="button" id="reload" hidden>Обновить</button>
+      <div class="report-header-actions" id="report-header-actions" hidden>
+        <button type="button" id="reload">Обновить</button>
+        <button type="button" id="logout">Выйти</button>
+      </div>
     </header>
-    <p id="report-status" role="status">Загрузка панели…</p>
+    <p id="report-status" role="status" hidden></p>
+    <form id="admin-login" class="report-panel sheet-form" method="post" hidden>
+      <p class="report-note">Используй логин и пароль от веб-админки.</p>
+      <label>Логин<input name="username" autocomplete="username" autocapitalize="none" maxlength="80" required></label>
+      <label>Пароль<input type="password" name="password" autocomplete="current-password" maxlength="1024" required></label>
+      <button type="submit" class="admin-primary">Войти</button>
+    </form>
     <main id="report-content"></main>
-    <nav id="report-nav" aria-label="Разделы" hidden>
+    <nav id="report-nav" class="operator-nav" aria-label="Разделы" hidden>
       <button type="button" data-section="analytics" aria-current="page">Аналитика</button>
       <button type="button" data-section="products">Товары</button>
-      <button type="button" class="nav-create" id="new-document" aria-label="Создать документ" hidden>+</button>
-      <button type="button" data-section="orders" hidden>Заказы</button>
+      <button type="button" class="nav-create" id="new-document" aria-label="Создать документ">+</button>
+      <button type="button" data-section="orders">Заказы</button>
       <button type="button" data-section="journal">Журнал</button>
     </nav>
   </div>

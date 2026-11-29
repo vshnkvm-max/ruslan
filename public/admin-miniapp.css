@@ -25,9 +25,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   padding: max(12px, env(safe-area-inset-top), var(--tg-content-safe-area-inset-top, 0px)) 14px
     calc(76px + env(safe-area-inset-bottom));
 }
-.report-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.report-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .report-header h1 { margin: 0; font-size: 29px; line-height: 1.1; letter-spacing: -.03em; }
-#reload { min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: #e0ebee; }
+.report-header-actions { display: flex; gap: 6px; }
+.report-header-actions button { min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: #e0ebee; font-size: 14px; }
 #report-status {
   margin: 12px 0;
   padding: 14px;

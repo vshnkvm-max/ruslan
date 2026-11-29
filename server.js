@@ -20,7 +20,7 @@ import { createStorefrontReviews } from './lib/storefront-reviews.js';
 import { createReviewMedia } from './lib/review-media.js';
 import { createCustomerBalances } from './lib/customer-balances.js';
 import { createCustomerHistory } from './lib/customer-history.js';
-import { adminTelegramIds as parseTelegramIds, createAdminMiniapp } from './lib/admin-miniapp.js';
+import { createAdminMiniapp } from './lib/admin-miniapp.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const sessionDuration = 12 * 60 * 60 * 1000;
@@ -57,15 +57,10 @@ function imageValue(value, allowLegacy=false) {
  return value;
 }
 
-export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend,
-  adminBotId=process.env.ADMIN_REPORT_BOT_ID||'',adminTelegramIds=process.env.ADMIN_REPORT_TELEGRAM_IDS||'',
-  adminOperatorIds=process.env.ADMIN_REPORT_OPERATOR_IDS||'',adminVerificationKey}={}) {
+export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend}={}) {
   const db=openDatabase(dbPath);
   const productImages=createProductImages(db,imageValue,fail);
   const documents=createInventoryDocuments(db,{fail,str,num,bool,token});
-  const adminId=String(adminBotId).trim();
-  const otherBotIds=[botToken,orderBotToken].map(value=>value.split(':',1)[0]);
-  const operators=parseTelegramIds(adminOperatorIds);
   const serveStatic=createStaticAssets(root);
   const getSettings=key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key).value);
   const referrals=createStorefrontReferrals(db,{botToken,fail,settings:()=>getSettings('referral'),botUsername:()=>getSettings('shop').botUsername||'gas_shop_vape_bot'});
@@ -93,10 +88,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
       db.exec('COMMIT');return {id};
     } catch(error){db.exec('ROLLBACK');throw error;}
   }
-  const adminMiniapp=createAdminMiniapp(db,{
-    botId:otherBotIds.includes(adminId)?'':adminId,verificationKey:adminVerificationKey,
-    readers:parseTelegramIds(adminTelegramIds),operators,fail,str,num,documents,storefrontOrders,createProduct
-  });
+  const adminMiniapp=createAdminMiniapp(db,{fail,str,num,documents,storefrontOrders,createProduct});
   const adminMiniappEndpoints={
     report:[adminMiniapp.read,24000],orders:[adminMiniapp.orders,24000],
     document:[adminMiniapp.getDocument,24000],action:[adminMiniapp.action,1024*1024]
@@ -108,9 +100,16 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     activePasswordWork++;
     try {return await work();}finally {activePasswordWork--;}
   }
+  const findSession=key=>db.prepare('SELECT s.*,a.username FROM sessions s JOIN admins a ON a.id=s.admin_id WHERE s.token=? AND s.expires>?').get(key,Date.now());
   const getSession=req=>{
     const cookie=req.headers.cookie?.match(/(?:^|;\s*)session=([a-f0-9]{64})(?:;|$)/)?.[1];
-    return cookie?db.prepare('SELECT s.*,a.username FROM sessions s JOIN admins a ON a.id=s.admin_id WHERE s.token=? AND s.expires>?').get(digest(cookie),Date.now()):null;
+    return cookie?findSession(digest(cookie)):null;
+  };
+  // Mini App sessions also work in Telegram Web's cross-site frame and stay separate from web cookies.
+  const miniappSessionKey=sessionToken=>digest('admin-miniapp:'+sessionToken);
+  const getMiniappSession=req=>{
+    const bearer=/^Bearer ([a-f0-9]{64})$/i.exec(req.headers.authorization??'')?.[1];
+    return bearer?findSession(miniappSessionKey(bearer)):null;
   };
   const saveSettings=(key,value)=> db.prepare('UPDATE settings SET value=? WHERE key=?').run(JSON.stringify(value),key);
   const products=()=>productImages.serializeAll(db.prepare(`SELECT p.*, (SELECT AVG(rating) FROM reviews WHERE product_id=p.id AND status='published') AS rating, (SELECT COUNT(*) FROM reviews WHERE product_id=p.id AND status='published') AS review_count FROM products p WHERE p.deleted=0 ORDER BY p.sort_order,p.id DESC`).all()).map(serializeProductFlavors);
@@ -186,11 +185,20 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           if(origin.host!==req.headers.host) fail(403,'Недопустимый источник запроса.');
         }
         if(path==='/api/health'&&method==='GET') return json(res,200,{ok:true});
-        const adminMiniappRoute=path.match(/^\/api\/admin-miniapp\/(report|orders|document|action)$/);
+        const adminMiniappRoute=path.match(/^\/api\/admin-miniapp\/(report|orders|document|action|logout)$/);
         if(adminMiniappRoute){
           if(method!=='POST')fail(405,'Метод не поддерживается.');
-          const [handle,maxSize]=adminMiniappEndpoints[adminMiniappRoute[1]];
-          return json(res,200,handle(await body(req,maxSize)));
+          const session=getMiniappSession(req);
+          if(!session)fail(401,'Войдите в аккаунт администратора.');
+          const endpoint=adminMiniappRoute[1];
+          if(endpoint==='logout'){
+            db.prepare('DELETE FROM sessions WHERE token=?').run(session.token);
+            return json(res,200,{ok:true});
+          }
+          const [handle,maxSize]=adminMiniappEndpoints[endpoint];
+          const payload=await body(req,maxSize);
+          if(!findSession(session.token))fail(401,'Войдите в аккаунт администратора.');
+          return json(res,200,handle(payload));
         }
         if(path==='/api/storefront'&&method==='GET') {
           const shop=getSettings('shop');
@@ -253,7 +261,8 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           if(!view)fail(404,'Товар не найден.');
           return json(res,200,{ok:true,counted:view.counted},view.headers);
         }
-        if(path==='/api/auth/login'&&method==='POST') {
+        const miniappLogin=path==='/api/admin-miniapp/login';
+        if((path==='/api/auth/login'||miniappLogin)&&method==='POST') {
           const key=req.socket.remoteAddress; const now=Date.now();
           for(const [ip,entry] of attempts) if(now-entry.started>900000) attempts.delete(ip);
           if((attempts.get(key)?.count||0)>=10)fail(429,'Слишком много попыток. Повторите через 15 минут.');
@@ -271,6 +280,10 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           attempts.delete(key);
           db.prepare('DELETE FROM sessions WHERE expires<?').run(now);
           const sessionToken=token(),csrf=token();
+          if(miniappLogin){
+            db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(miniappSessionKey(sessionToken),admin.id,csrf,now+sessionDuration);
+            return json(res,200,{session:sessionToken});
+          }
           db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(digest(sessionToken),admin.id,csrf,now+sessionDuration);
           return json(res,200,{username:admin.username,csrf},{'Set-Cookie':`session=${sessionToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secureCookie?'; Secure':''}`});
         }
