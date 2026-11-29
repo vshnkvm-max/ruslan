@@ -20,6 +20,7 @@ import { createStorefrontReviews } from './lib/storefront-reviews.js';
 import { createReviewMedia } from './lib/review-media.js';
 import { createCustomerBalances } from './lib/customer-balances.js';
 import { createCustomerHistory } from './lib/customer-history.js';
+import { createAdminMiniapp } from './lib/admin-miniapp.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const sessionDuration = 12 * 60 * 60 * 1000;
@@ -56,10 +57,12 @@ function imageValue(value, allowLegacy=false) {
  return value;
 }
 
-export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend}={}) {
+export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend,
+  adminBotToken=process.env.ADMIN_REPORT_BOT_TOKEN||'',adminTelegramIds=process.env.ADMIN_REPORT_TELEGRAM_IDS||''}={}) {
   const db=openDatabase(dbPath);
   const productImages=createProductImages(db,imageValue,fail);
   const documents=createInventoryDocuments(db,{fail,str,num,bool,token});
+  const adminMiniapp=createAdminMiniapp(db,{token:adminBotToken,storefrontToken:botToken,orderBotToken,ids:adminTelegramIds,fail});
   const serveStatic=createStaticAssets(root);
   const getSettings=key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key).value);
   const referrals=createStorefrontReferrals(db,{botToken,fail,settings:()=>getSettings('referral'),botUsername:()=>getSettings('shop').botUsername||'gas_shop_vape_bot'});
@@ -109,7 +112,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     try {
       let url;try {url=new URL(req.url,'http://localhost');}catch {fail(400,'Некорректный адрес запроса.');}
       const path=url.pathname,method=req.method;
-      const miniPage=['/miniapp','/miniapp/'].includes(path);
+      const miniPage=['/miniapp','/miniapp/','/admin-miniapp','/admin-miniapp/'].includes(path);
       if(!miniPage)res.setHeader('X-Frame-Options','DENY');
       res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self' ${miniPage ? 'https://telegram.org' : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: ${miniPage?'https:':''}; connect-src 'self'; frame-ancestors ${miniPage ? 'https://web.telegram.org https://*.telegram.org' : "'none'"}; base-uri 'self'; form-action 'self'`);
       const reviewFile=path.match(/^\/api\/review-media\/([a-f0-9-]{36})$/);
@@ -153,6 +156,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           if(origin.host!==req.headers.host) fail(403,'Недопустимый источник запроса.');
         }
         if(path==='/api/health'&&method==='GET') return json(res,200,{ok:true});
+        if(path==='/api/admin-miniapp/report'&&method==='POST')return json(res,200,adminMiniapp(await body(req,24000)));
         if(path==='/api/storefront'&&method==='GET') {
           const shop=getSettings('shop');
           delete shop.managerTelegramId;
