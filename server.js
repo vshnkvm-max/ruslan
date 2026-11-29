@@ -21,7 +21,6 @@ import { createReviewMedia } from './lib/review-media.js';
 import { createCustomerBalances } from './lib/customer-balances.js';
 import { createCustomerHistory } from './lib/customer-history.js';
 import { adminTelegramIds as parseTelegramIds, createAdminMiniapp } from './lib/admin-miniapp.js';
-import { createAdminMiniappAlerts } from './lib/admin-miniapp-alerts.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const sessionDuration = 12 * 60 * 60 * 1000;
@@ -60,18 +59,17 @@ function imageValue(value, allowLegacy=false) {
 
 export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend,
   adminBotToken=process.env.ADMIN_REPORT_BOT_TOKEN||'',adminTelegramIds=process.env.ADMIN_REPORT_TELEGRAM_IDS||'',
-  adminOperatorIds=process.env.ADMIN_REPORT_OPERATOR_IDS||'',adminMiniappUrl=process.env.ADMIN_REPORT_URL||''}={}) {
+  adminOperatorIds=process.env.ADMIN_REPORT_OPERATOR_IDS||''}={}) {
   const db=openDatabase(dbPath);
   const productImages=createProductImages(db,imageValue,fail);
   const documents=createInventoryDocuments(db,{fail,str,num,bool,token});
   const adminToken=adminBotToken!==botToken&&adminBotToken!==orderBotToken?adminBotToken:'';
   const operators=parseTelegramIds(adminOperatorIds);
-  const adminAlerts=createAdminMiniappAlerts(db,{token:adminToken,recipients:adminToken?operators:[],url:adminMiniappUrl,fetchImpl:telegramFetch});
   const serveStatic=createStaticAssets(root);
   const getSettings=key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key).value);
   const referrals=createStorefrontReferrals(db,{botToken,fail,settings:()=>getSettings('referral'),botUsername:()=>getSettings('shop').botUsername||'gas_shop_vape_bot'});
   const orderPush=createOrderPush(db,{fail,send:pushSend});
-  const storefrontOrders=createStorefrontOrders(db,{botToken,fail,referrals,enqueuePush:orderPush.enqueue,enqueueAdminAlert:adminAlerts.enqueue});
+  const storefrontOrders=createStorefrontOrders(db,{botToken,fail,referrals,enqueuePush:orderPush.enqueue});
   const customerHistory=createCustomerHistory(db,{botToken,fail,orders:storefrontOrders});
   const customerBalances=createCustomerBalances(db,{fail,num,str});
   const reviewMedia=createReviewMedia(db,{directory:resolve(dirname(dbPath),'review-media'),botToken,fail});
@@ -437,9 +435,9 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   });
   server.requestTimeout=90000;
   server.headersTimeout=20000;
-  server.on('listening',()=>{notifier.start();orderPush.start();adminAlerts.start();});
-  server.on('close',()=>{notifier.stop();orderPush.stop();adminAlerts.stop();reviewMedia.stop();db.close();});
-  return {server,db,notifier,orderPush,adminAlerts};
+  server.on('listening',()=>{notifier.start();orderPush.start();});
+  server.on('close',()=>{notifier.stop();orderPush.stop();reviewMedia.stop();db.close();});
+  return {server,db,notifier,orderPush};
 }
 
 function validateCustomer(b) {

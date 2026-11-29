@@ -91,8 +91,9 @@ test('reports require signed data from the dedicated bot and grant no admin sess
 test('operators manage reserved orders and post variant stock documents once', async () => {
   const directory=mkdtempSync(join(tmpdir(),'shop-telegram-ops-'));
   const messages=[];
-  const {server,db,adminAlerts}=createApp({dbPath:join(directory,'shop.db'),botToken:storefrontToken,
-    adminBotToken:reportToken,adminTelegramIds:'42',adminOperatorIds:'83',adminMiniappUrl:'https://shop.example.com/admin-miniapp',
+  const orderBotToken='test:order-notifications';
+  const {server,db,notifier}=createApp({dbPath:join(directory,'shop.db'),botToken:storefrontToken,orderBotToken,orderChatId:'76',
+    adminBotToken:reportToken,adminTelegramIds:'42',adminOperatorIds:'83',
     telegramFetch:async (url,options)=>{
       messages.push({url,body:JSON.parse(options.body)});
       return new Response(JSON.stringify({ok:true,result:{message_id:1}}));
@@ -110,6 +111,7 @@ test('operators manage reserved orders and post variant stock documents once', a
     const run=(action,payload,expected=200,init_data=ops)=>send('admin-miniapp/action',{action,payload,init_data},expected);
     const stock=id=>db.prepare('SELECT stock FROM products WHERE id=?').get(id).stock;
     await send('admin-miniapp/orders',{init_data:read},403);
+    await send('admin-miniapp/orders',{init_data:signedData(orderBotToken,83)},403);
     await run('supplier',{name:'Недоступно',request_key:'denied'},403,read);
     const supplier={name:'Маяк',contact:'Отдел поставок',request_key:'supplier-1'};
     const {id:supplierId}=await run('supplier',supplier);
@@ -152,11 +154,11 @@ test('operators manage reserved orders and post variant stock documents once', a
     assert.equal(list.orders[0].telegram_id,21);
     assert.equal(list.orders[0].total,650);
     assert.equal(list.orders[0].address,'Гагаринская');
-    await adminAlerts.flush();
-    await adminAlerts.flush();
+    await notifier.flush();
+    await notifier.flush();
     assert.equal(messages.length,1);
-    assert.equal(messages[0].body.chat_id,'83');
-    assert.equal(messages[0].body.reply_markup.inline_keyboard[0][0].web_app.url,'https://shop.example.com/admin-miniapp?tab=orders');
+    assert.equal(messages[0].url,`https://api.telegram.org/bot${orderBotToken}/sendMessage`);
+    assert.equal(messages[0].body.chat_id,'76');
     await run('order',{id:order.id,from:'new',status:'accepted'});
     await run('order',{id:order.id,from:'new',status:'cancelled'},409);
     await run('order',{id:order.id,from:'accepted',status:'cancelled'});
