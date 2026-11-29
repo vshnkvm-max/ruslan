@@ -1,5 +1,5 @@
 import { measures, periods, reportToday } from './admin-report.js';
-import { currency, escapeHtml, statisticsChart, stockVariants, units } from './admin-report-view.js';
+import { adminIcon, animateAdmin, currency, escapeHtml, statisticsChart, stockVariants, units } from './admin-report-view.js';
 import { createDocumentSheet } from './admin-document-sheet.js';
 
 const $ = selector => document.querySelector(selector);
@@ -7,9 +7,12 @@ const sections = {analytics:'Аналитика',products:'Товары',orders:
 const journalTypes = {all:'Все операции',purchase:'Закупки',sale:'Продажи',writeoff:'Списания',income:'Поступления',expense:'Расходы'};
 const orderTabs={new:'Новые',accepted:'В работе',completed:'Готовые',cancelled:'Отменены'};
 const orderActions={accepted:'Принять',completed:'Выполнить',cancelled:'Отменить'};
+const journalIcons={purchase:'packageIn',sale:'bag',writeoff:'remove',income:'cash',expense:'cash'};
 const dateTime = new Intl.DateTimeFormat('ru-RU',{
   day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'
 });
+const journalDay=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Moscow'});
+const journalTime=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
 const telegram=window.Telegram?.WebApp;
 const storageKey='admin-miniapp-session';
 let session='';
@@ -76,22 +79,25 @@ function showLogin(message='') {
 
 function renderAnalytics() {
   const {metrics,warehouse,orders,labels,buckets}=state.report;
-  return `<section class="report-panel">
+  return `<section class="report-panel analytics-overview">
     <div class="period-switch" role="group" aria-label="Период отчёта">
       ${Object.entries(periods).map(([key,label])=>`<button type="button" data-period="${key}" aria-pressed="${key===state.displayedPeriod}">${label}</button>`).join('')}
     </div>
-    <label class="report-date">Дата отчёта<input type="date" id="report-date" value="${state.displayedDate}"></label>
-    <div class="measure-grid">
+    <div class="overview-top">
+      <strong class="overview-value" aria-label="${measures[state.measure]} ${currency(metrics[state.measure])}">${currency(metrics[state.measure])}</strong>
+      <label class="report-date"><span class="sr-only">Дата отчёта</span><input type="date" id="report-date" value="${state.displayedDate}"></label>
+    </div>
+    ${statisticsChart(buckets.map(bucket=>bucket[state.measure]),labels,true)}
+    <div class="measure-grid" role="group" aria-label="Показатель на графике">
       ${Object.entries(measures).map(([key,label])=>`<button type="button" data-measure="${key}" aria-pressed="${key===state.measure}"><span>${label}</span><strong>${currency(metrics[key])}</strong></button>`).join('')}
     </div>
-    ${statisticsChart(buckets.map(bucket=>bucket[state.measure]),labels)}
   </section>
   <section class="report-panel">
-    <div class="panel-heading"><h2>Заказы</h2><button type="button" class="quiet-button" data-open-orders>Открыть</button></div>
-    <dl class="report-facts"><div><dt>Новые</dt><dd>${units(orders.new)}</dd></div><div><dt>В работе</dt><dd>${units(orders.accepted)}</dd></div></dl>
+    <div class="panel-heading"><h2>${adminIcon('bag')}Заказы</h2><button type="button" class="quiet-button" data-open-orders aria-label="Открыть заказы">${adminIcon('arrow')}</button></div>
+    <dl class="report-facts order-totals"><div><dt>Новые</dt><dd>${units(orders.new)}</dd></div><div><dt>В работе</dt><dd>${units(orders.accepted)}</dd></div></dl>
   </section>
   <section class="report-panel">
-    <h2>Оценка склада</h2>
+    <h2>${adminIcon('box')}Оценка склада</h2>
     <dl class="report-facts">
       <div><dt>Количество товара</dt><dd>${units(warehouse.quantity)} шт.</dd></div>
       <div><dt>В розничных ценах</dt><dd>${currency(warehouse.retail)}</dd></div>
@@ -101,32 +107,45 @@ function renderAnalytics() {
   </section>`;
 }
 
+function animateChart() {
+  animateAdmin($('.chart-line'),[{strokeDasharray:'1',strokeDashoffset:'1'},{strokeDasharray:'1',strokeDashoffset:'0'}],420);
+  animateAdmin($('.chart-area'),[{opacity:0},{opacity:1}],380);
+}
+
 function renderProductRows() {
   const query=state.productQuery.trim().toLocaleLowerCase('ru');
   const items=state.products.filter(product=>(!state.category||product.category===state.category)&&
     (!query||[product.name,product.category].some(text=>text.toLocaleLowerCase('ru').includes(query))));
-  $('#report-list').innerHTML=items.map(product=>`<article class="report-panel list-card">
+  $('#report-list').innerHTML=items.length?`<div class="record-group">${items.map(product=>`<article class="list-card catalog-row">
     <div class="list-title">
-      <div><h2>${escapeHtml(product.name)}</h2><p>${escapeHtml(product.category)}${product.active?'':' · В архиве'}</p></div>
-      <strong class="stock-label">${units(product.stock)} шт.</strong>
+      <span class="record-icon">${adminIcon('box')}</span>
+      <div class="record-body"><h2>${escapeHtml(product.name)}</h2><p>${currency(product.price)}${product.category?' · '+escapeHtml(product.category):''}${product.active?'':' · В архиве'}</p></div>
+      <strong class="stock-label">${units(product.stock)} <small>шт.</small></strong>
     </div>
-    <div class="list-price">${currency(product.price)}</div>
     ${stockVariants(product)}
-  </article>`).join('') || '<p class="empty-state">Товары не найдены.</p>';
+  </article>`).join('')}</div>`:'<p class="empty-state">Товары не найдены.</p>';
 }
 
 function renderJournalRows() {
   const query=state.journalQuery.trim().toLocaleLowerCase('ru');
   const entries=state.journal.filter(entry=>(state.journalType==='all'||entry.type===state.journalType)&&
     (!query||[entry.label,entry.party].some(value=>value?.toLocaleLowerCase('ru').includes(query))));
-  $('#report-list').innerHTML=entries.map(entry=>`<article class="report-panel list-card">
+  const groups=new Map();
+  for(const entry of entries){
+    const day=journalDay.format(new Date(entry.date));
+    if(!groups.has(day))groups.set(day,[]);
+    groups.get(day).push(entry);
+  }
+  $('#report-list').innerHTML=[...groups].map(([day,rows])=>`<section class="journal-day"><h2>${day}</h2>
+    <div class="record-group">${rows.map(entry=>`<article class="list-card journal-row">
     <div class="list-title">
-      <div><h2>${entry.document_id?`<button type="button" class="journal-link" data-document="${entry.document_id}" data-kind="${entry.type}">${escapeHtml(entry.label)} <span aria-hidden="true">›</span></button>`:escapeHtml(entry.label)}</h2>
-        <p>${dateTime.format(new Date(entry.date))} · ${escapeHtml(entry.status)}</p>
+      <span class="record-icon" data-type="${entry.type}">${adminIcon(journalIcons[entry.type])}</span>
+      <div class="record-body"><h3>${entry.document_id?`<button type="button" class="journal-link" data-document="${entry.document_id}" data-kind="${entry.type}">${escapeHtml(entry.label)}${adminIcon('arrow')}</button>`:escapeHtml(entry.label)}</h3>
+        <p>${journalTime.format(new Date(entry.date))} · ${escapeHtml(entry.status)}</p>
         ${entry.party?`<p>${escapeHtml(entry.party)}</p>`:''}</div>
       <strong>${currency(entry.total)}</strong>
     </div>
-  </article>`).join('') || '<p class="empty-state">Операции не найдены.</p>';
+  </article>`).join('')}</div></section>`).join('')||'<p class="empty-state">Операции не найдены.</p>';
 }
 
 function orderCard(order) {
@@ -136,17 +155,18 @@ function orderCard(order) {
     Number.isSafeInteger(order.telegram_id)&&order.telegram_id>0?'tg://user?id='+order.telegram_id:'';
   const actions=order.status==='new'?['accepted','cancelled']:order.status==='accepted'?['completed','cancelled']:[];
   const meeting=order.meeting_date?.split('-').reverse().join('.');
-  return `<article class="report-panel order-card" data-order="${order.id}">
+  return `<article class="report-panel order-card" data-order="${order.id}" data-status="${order.status}">
     <div class="order-heading">
-      <div><span class="order-number">Заказ #${order.id}</span><h2>${escapeHtml(order.name)}</h2>
+      <span class="record-icon">${adminIcon('person')}</span>
+      <div class="order-buyer"><span class="order-number">#${order.id}</span><h2>${escapeHtml(order.name)}</h2>
       ${userUrl?`<a class="order-chat" href="${userUrl}">${hasUsername?'@'+escapeHtml(username):'Написать в Telegram'}</a>`:''}</div>
       <time datetime="${escapeHtml(order.created_at)}">${dateTime.format(new Date(order.created_at))}</time>
     </div>
     <ul class="order-items" aria-label="Состав заказа">${order.items.map(item=>`<li><span>${escapeHtml(item.name)} <small>× ${units(item.quantity)}</small></span>
       <strong>${currency(item.price*item.quantity)}</strong></li>`).join('')||'<li class="report-note">Состав заказа не указан.</li>'}</ul>
-    <div class="order-receiving"><strong>${escapeHtml(order.delivery||'Получение не указано')}</strong>
+    <div class="order-receiving"><span class="record-icon">${adminIcon('map')}</span><div><strong>${escapeHtml(order.delivery||'Получение не указано')}</strong>
       ${order.address?`<span>${escapeHtml(order.address)}</span>`:''}
-      ${meeting?`<span>Дата встречи ${escapeHtml(meeting)}</span>`:''}</div>
+      ${meeting?`<span>Дата встречи ${escapeHtml(meeting)}</span>`:''}</div></div>
     <div class="document-total"><span>Итого</span><strong>${currency(order.total)}</strong></div>
     ${actions.length?`<div class="order-actions">${actions.map(status=>`<button type="button" class="${status==='cancelled'?'admin-danger':'admin-primary'}"
       data-order-status="${status}" data-from="${order.status}" ${state.orderPending?'disabled':''}>${orderActions[status]}</button>`).join('')}</div>`:''}
@@ -172,9 +192,13 @@ async function loadOrders({more=false,quiet=false}={}) {
     const result=await api('orders',{status,before_id:more?state.orderNext:undefined},request);
     if(state.orderRequest!==request)return;
     const orders=more?[...state.orders,...result.orders]:result.orders;
-    const changed=!state.orderLoaded||JSON.stringify(state.orders)!==JSON.stringify(orders)||JSON.stringify(state.counts)!==JSON.stringify(result.counts);
+    const entering=!state.orderLoaded;
+    const changed=entering||JSON.stringify(state.orders)!==JSON.stringify(orders)||JSON.stringify(state.counts)!==JSON.stringify(result.counts);
     state.orders=orders;state.counts=result.counts;state.orderNext=result.next;state.orderLoaded=true;
-    if(state.section==='orders'&&changed)renderOrders();
+    if(state.section==='orders'&&changed){
+      renderOrders();
+      if(entering)animateAdmin($('#order-list'),[{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}]);
+    }
     if(state.section==='orders')notice('');
   } catch(error) {
     if(state.orderRequest===request&&state.section==='orders'&&!quiet)notice(error.message);
@@ -205,9 +229,16 @@ function optionsAt(entries,selection) {
   return entries.map(([value,label])=>`<option value="${escapeHtml(value)}"${value===selection?' selected':''}>${escapeHtml(label)}</option>`).join('');
 }
 
+function searchField(id,label,placeholder,value){
+  return `<div class="report-search">${adminIcon('search')}
+    <input type="search" id="${id}" aria-label="${label}" placeholder="${placeholder}" value="${escapeHtml(value)}">
+  </div>`;
+}
+
 function render() {
   if(!state.loaded)return;
   $('#section-title').textContent=sections[state.section];
+  $('#report-nav').dataset.active=state.section;
   for(const tab of $('#report-nav').querySelectorAll('[data-section]')) {
     if(tab.dataset.section===state.section)tab.setAttribute('aria-current','page');
     else tab.removeAttribute('aria-current');
@@ -217,14 +248,14 @@ function render() {
   if(state.section==='orders'){renderOrders();return;}
   if(state.section==='products'){
     content.innerHTML=`<div class="report-filters">
-      <input type="search" id="product-query" aria-label="Поиск товара" placeholder="Поиск товара" value="${escapeHtml(state.productQuery)}">
+      ${searchField('product-query','Поиск товара','Поиск товара',state.productQuery)}
       <select id="product-category" aria-label="Категория">${optionsAt([['','Все категории'],...categories().map(name=>[name,name])],state.category)}</select>
     </div><div id="report-list"></div>`;
     renderProductRows();
     return;
   }
   content.innerHTML=`<div class="report-filters">
-    <input type="search" id="journal-query" aria-label="Поиск операции" placeholder="Поиск по журналу" value="${escapeHtml(state.journalQuery)}">
+    ${searchField('journal-query','Поиск операции','Поиск по журналу',state.journalQuery)}
     <select id="journal-type" aria-label="Вид операции">${optionsAt(Object.entries(journalTypes),state.journalType)}</select>
   </div><div id="report-list"></div>`;
   renderJournalRows();
@@ -241,6 +272,13 @@ async function load(includeLists=!state.loaded) {
   try {
     const result=await api('report',{period,date,includeLists},request);
     if(state.request!==request)return;
+    const firstLoad=!state.loaded;
+    const chartChanged=firstLoad||state.displayedPeriod!==period||state.displayedDate!==date;
+    const active=document.activeElement;
+    if(!includeLists&&!chartChanged&&JSON.stringify(result.report)===JSON.stringify(state.report)){
+      if(state.section==='analytics')notice('');
+      return;
+    }
     state.report=result.report;
     state.displayedPeriod=period;
     state.displayedDate=date;
@@ -255,6 +293,11 @@ async function load(includeLists=!state.loaded) {
     $('#admin-login').hidden=true;
     $('#report-nav').hidden=false;
     render();
+    if(firstLoad)animateAdmin(loading,[{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}]);
+    if(state.section==='analytics'&&chartChanged){
+      animateChart();
+      if(active?.dataset.period)loading.querySelector(`[data-period="${period}"]`)?.focus({preventScroll:true});
+    }
     if(state.section==='orders')void loadOrders();
   } catch(error) {
     if(state.request!==request)return;
@@ -271,11 +314,14 @@ async function load(includeLists=!state.loaded) {
 
 function showSection(section) {
   if(section===state.section)return;
+  const tabs=Object.keys(sections);
+  const offset=tabs.indexOf(section)>tabs.indexOf(state.section)?8:-8;
   state.section=section;
   window.scrollTo(0,0);
   render();
+  animateAdmin($('#report-content'),[{opacity:.35,transform:`translateX(${offset}px)`},{opacity:1,transform:'translateX(0)'}]);
   if(section==='orders')void loadOrders();
-  if(section==='analytics')void load(false);
+  if(section==='analytics'){animateChart();void load(false);}
 }
 $('#report-nav').addEventListener('click',event=>{
   const tab=event.target.closest('[data-section]');
@@ -289,7 +335,12 @@ $('#report-content').addEventListener('click',event=>{
     void load();
   }
   const measure=event.target.closest('[data-measure]');
-  if(measure){state.measure=measure.dataset.measure;render();}
+  if(measure&&state.measure!==measure.dataset.measure){
+    state.measure=measure.dataset.measure;
+    render();
+    if(event.detail===0)$('#report-content').querySelector(`[data-measure="${state.measure}"]`)?.focus({preventScroll:true});
+    animateChart();
+  }
   if(event.target.closest('[data-open-orders]'))showSection('orders');
   const orderTab=event.target.closest('[data-order-tab]');
   if(orderTab&&orderTab.dataset.orderTab!==state.orderTab){
@@ -349,7 +400,7 @@ document.addEventListener('visibilitychange',()=>{
 
 telegram?.ready?.();
 telegram?.expand?.();
-try { telegram?.setHeaderColor?.('#111418'); } catch { /* Older clients use the document theme. */ }
+try { telegram?.setHeaderColor?.('#101216'); } catch { /* Older clients use the document theme. */ }
 if(session){
   $('#report-header-actions').hidden=false;
   notice('Загрузка панели…');

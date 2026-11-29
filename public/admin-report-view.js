@@ -1,7 +1,27 @@
 export const escapeHtml = value => String(value??'').replace(/[&<>"']/g, character=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 const numbers = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
+const compactNumbers = new Intl.NumberFormat('ru-RU',{notation:'compact',maximumFractionDigits:1});
 export const units = value => numbers.format(value);
 export const currency = value => units(value)+' ₽';
+
+const icons={
+  box:'m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5M12 12v9',
+  bag:'M5 8h14l1 12H4L5 8Zm4 2V6a3 3 0 0 1 6 0v4',
+  cash:'M3 6h18v12H3V6Zm9 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  packageIn:'M4 12v8h16v-8M12 3v11m-4-4 4 4 4-4',
+  remove:'M5 6h14M9 6V4h6v2M7 6l1 14h8l1-14m-7 5h4',
+  truck:'M3 6h12v11H3V6Zm12 4h4l2 3v4h-6M7 17v2m11-2v2',
+  map:'M12 21s6-5 6-11a6 6 0 0 0-12 0c0 6 6 11 6 11Zm0-13a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
+  person:'M4 20c0-4 3-6 8-6s8 2 8 6M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+  arrow:'M9 6l6 6-6 6',
+  search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 4 4'
+};
+export const adminIcon=name=>`<svg class="admin-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
+
+export function animateAdmin(element,keyframes,duration=240) {
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  return element?.animate?.(keyframes,{duration,easing:'cubic-bezier(.22,.72,.25,1)',fill:'none'});
+}
 
 export function stockVariants(product) {
   const options=product.flavor_options;
@@ -18,8 +38,9 @@ export function stockVariants(product) {
   </details>`;
 }
 
-export function statisticsChart(values, labels) {
-  const width=680,height=196,left=55,top=12,plotWidth=610,plotHeight=148;
+export function statisticsChart(values, labels, compact=false) {
+  const width=compact?340:680,height=compact?154:196,left=compact?53:55,top=12;
+  const plotWidth=width-left-(compact?12:15),plotHeight=height-(compact?38:48);
   const high=Math.ceil(Math.max(1,...values)/4)*4;
   const low=Math.floor(Math.min(0,...values)/4)*4;
   const x=index=>left+index*plotWidth/Math.max(1,values.length-1);
@@ -29,12 +50,13 @@ export function statisticsChart(values, labels) {
   return `<div class="statistics-chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="График показателя за выбранный период">
     ${Array.from({length:5},(_,index)=>{
       const value=low+(high-low)/4*index;
-      return `<line x1="${left}" x2="${left+plotWidth}" y1="${y(value)}" y2="${y(value)}" class="chart-grid"/><text x="${left-8}" y="${y(value)+4}" text-anchor="end">${units(value)}</text>`;
+      const label=compact&&Math.abs(value)>=1000000?compactNumbers.format(value):units(value);
+      return `<line x1="${left}" x2="${left+plotWidth}" y1="${y(value)}" y2="${y(value)}" class="chart-grid"/><text x="${left-8}" y="${y(value)+4}" text-anchor="end">${label}</text>`;
     }).join('')}
     <path d="${line} L${x(values.length-1)},${y(0)} L${left},${y(0)} Z" class="chart-area"/>
-    <path d="${line}" class="chart-line"/>
-    ${values.map((value,index)=>`<circle cx="${x(index)}" cy="${y(value)}" r="3" class="chart-point"><title>${escapeHtml(labels[index])} · ${currency(value)}</title></circle>${
-      index%step===0?`<text x="${x(index)}" y="${top+plotHeight+24}" text-anchor="middle">${escapeHtml(labels[index])}</text>`:''
+    <path d="${line}" class="chart-line" pathLength="1"/>
+    ${values.map((value,index)=>`<circle cx="${x(index)}" cy="${y(value)}" r="${compact?2:3}" class="chart-point"><title>${escapeHtml(labels[index])} · ${currency(value)}</title></circle>${
+      index%step===0?`<text x="${x(index)}" y="${top+plotHeight+(compact?17:24)}" text-anchor="middle">${escapeHtml(labels[index])}</text>`:''
     }`).join('')}
   </svg></div>`;
 }

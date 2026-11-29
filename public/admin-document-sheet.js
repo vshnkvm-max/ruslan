@@ -1,4 +1,4 @@
-import { currency, escapeHtml as e, units } from './admin-report-view.js';
+import { adminIcon, animateAdmin, currency, escapeHtml as e, units } from './admin-report-view.js';
 
 const documentTypes={
   sale:{label:'Продажа',party:'Покупатель',field:'customer'},
@@ -6,6 +6,7 @@ const documentTypes={
   writeoff:{label:'Списание',party:'Причина списания',field:'reason'}
 };
 const menu=[...Object.entries(documentTypes).map(([kind,{label}])=>[kind,label]),['product','Товар'],['supplier','Поставщик']];
+const menuIcons={sale:'bag',purchase:'packageIn',writeoff:'remove',product:'box',supplier:'truck'};
 const field=(name,label,attrs='',value='')=>`<label>${label}<input name="${name}" value="${e(value)}" ${attrs}></label>`;
 const number = 'type="number" inputmode="numeric" min="0" max="100000000" required';
 const quantityInput = 'type="number" inputmode="numeric" min="0" max="1000000" required';
@@ -13,20 +14,36 @@ const quantityInput = 'type="number" inputmode="numeric" min="0" max="1000000" r
 export function createDocumentSheet({api, data, afterChange}) {
   const sheet=document.querySelector('#document-sheet'), title=sheet.querySelector('h2');
   const content=sheet.querySelector('#sheet-content'), error=sheet.querySelector('#sheet-error');
-  let draft, busy=false, viewId=0;
+  let draft, busy=false, closing=false, viewId=0;
 
   function showError(message='') { error.textContent=message;error.hidden=!message; }
   function open(titleText,html) {
     title.textContent=titleText;
     content.innerHTML=html;
     showError();
-    if(!sheet.open)sheet.showModal();
+    if(!sheet.open){
+      sheet.showModal();
+      animateAdmin(sheet,[{opacity:.2,transform:'translateY(32px)'},{opacity:1,transform:'translateY(0)'}],280);
+    }else{
+      animateAdmin(content,[{opacity:.35,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],200);
+    }
     sheet.scrollTop=0;
   }
+  async function closeSheet() {
+    if(!sheet.open||closing)return;
+    closing=true;
+    try {
+      const exit=animateAdmin(sheet,[{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(28px)'}],170);
+      if(exit)await exit.finished.catch(()=>{});
+      if(sheet.open)sheet.close();
+    }finally{closing=false;}
+  }
   function showMenu() {
-    if(busy)return;
+    if(busy||closing)return;
     draft=null;
-    open('Создать документ',`<div class="sheet-menu">${menu.map(([kind,label])=>`<button type="button" data-kind="${kind}">${label}<span aria-hidden="true">›</span></button>`).join('')}</div>`);
+    open('Создать документ',`<div class="sheet-menu">${menu.map(([kind,label])=>`<button type="button" data-kind="${kind}">
+      <span class="record-icon">${adminIcon(menuIcons[kind])}</span><strong>${label}</strong>${adminIcon('arrow')}
+    </button>`).join('')}</div>`);
   }
   function showForm(kind) {
     const key=crypto.randomUUID();
@@ -152,7 +169,7 @@ export function createDocumentSheet({api, data, afterChange}) {
     try {
       await api('action',{action,payload});
       await afterChange();
-      sheet.close();
+      await closeSheet();
     } catch(err) {
       showError(err.message);
     } finally {
@@ -172,7 +189,7 @@ export function createDocumentSheet({api, data, afterChange}) {
     return {kind,[type.field]:raw[type.field],comment:raw.comment,paid:Number(raw.paid||0),items,posted,request_key:draft.key};
   }
   async function showDocument(kind,id) {
-    if(busy)return;
+    if(busy||closing)return;
     const current=++viewId;
     open(documentTypes[kind].label+' #'+id,'<p class="report-note">Загрузка документа…</p>');
     try {
@@ -193,10 +210,13 @@ export function createDocumentSheet({api, data, afterChange}) {
     if(sheet.open)return;
     viewId++;draft=null;content.replaceChildren();
   });
-  sheet.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+  sheet.addEventListener('cancel',event=>{
+    event.preventDefault();
+    if(!busy)void closeSheet();
+  });
   sheet.addEventListener('click',event=>{
-    if(busy)return;
-    if(event.target===sheet||event.target.closest('#close-document')){sheet.close();return;}
+    if(busy||closing)return;
+    if(event.target===sheet||event.target.closest('#close-document')){void closeSheet();return;}
     const button=event.target.closest('button');
     if(!button)return;
     const {kind,pick,step,postDraft,kindName}=button.dataset;
