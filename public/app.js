@@ -190,6 +190,7 @@ function operationRows(){
  return [
   ...d.purchases.map(p=>({key:'p'+p.id,id:p.id,kind:'purchase',label:'Закупка',description:'Закупка #'+p.id,party:p.supplier,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:p.created_at,action:'purchase-open',source:'purchase'})),
   ...(d.sales||[]).map(p=>({key:'s'+p.id,id:p.id,kind:'sale',label:'Продажа',description:'Продажа #'+p.id,party:p.customer,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:p.created_at,action:'sale-open',source:'sale'})),
+  ...(d.writeoffs||[]).map(p=>({key:'w'+p.id,id:p.id,kind:'writeoff',label:'Списание',description:'Списание #'+p.id,party:p.reason,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:p.created_at,action:'writeoff-open',source:'writeoff'})),
   ...d.orders.map(o=>({key:'o'+o.id,id:o.id,kind:'sale',label:'Продажа',description:'Продажа / заказ #'+o.id,party:o.customer_name,amount:orderPayable(o),status:statusLabels[o.status],created_at:o.created_at,action:'order-detail',source:'order'})),
   ...d.transactions.filter(t=>!String(t.id).startsWith('o')&&!linked.has(t.id)).map(t=>({key:t.id,id:Number(String(t.id).slice(1)),kind:['Продажа','Продажи'].includes(t.category)?'sale':t.category==='Списание'?'writeoff':'other',label:t.category==='Списание'?'Списание':['Продажа','Продажи'].includes(t.category)?'Продажа':'Операция',description:t.description,party:t.category,amount:t.amount,status:'Записано',created_at:t.created_at,action:'operation-detail',source:'transaction'}))
  ].sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.key.localeCompare(a.key));
@@ -448,6 +449,14 @@ document.addEventListener('click',async event=>{
   else if(action==='manage-categories')manageCategories();
   else if(action==='move-category')moveCategory(Number(value),Number(value)+Number(el.dataset.step));
   else if(action==='operation-detail')operationModal(id);
+  else if(action==='writeoff-open'){
+   const doc=state.data.writeoffs.find(row=>row.id===id);
+   if(doc)openModal('Списание #'+id,doc.posted?'Проведён':'Черновик',`<p>${e(doc.reason)}</p>${doc.comment?`<p class="muted">${e(doc.comment)}</p>`:''}
+    <table class="document-preview"><thead><tr><th>Товар</th><th>Количество</th><th>Стоимость</th></tr></thead>
+    <tbody>${doc.items.flatMap(item=>item.flavors?.length?item.flavors.filter(option=>option.quantity).map(option=>({...item,quantity:option.quantity,name:item.name+' · '+(option.name??'Без варианта')})):[item])
+      .map(item=>`<tr><td>${e(item.name)}</td><td>${item.quantity}</td><td>${money(item.quantity*item.cost)}</td></tr>`).join('')}</tbody></table>
+    <p>Итого ${money(doc.total)}</p>`);
+  }
   else if(action==='delete-category')deleteCategoryModal(value);
   else if(action==='delete-customer')deleteRecordsModal('customers',[id]);
   else if(action==='delete-selected-customers')deleteRecordsModal('customers',[...state.customerSelected]);

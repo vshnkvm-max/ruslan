@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#111418">
   <meta name="color-scheme" content="dark">
-  <title>Отчёты магазина</title>
+  <title>Отчёты магазина — админка</title>
   <link rel="stylesheet" href="/admin-miniapp.css">
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
   <script type="module" src="/admin-miniapp.js"></script>
@@ -16,13 +16,23 @@
       <h1 id="section-title">Аналитика</h1>
       <button type="button" id="reload" hidden>Обновить</button>
     </header>
-    <p id="report-status" role="status">Загрузка отчётов…</p>
+    <p id="report-status" role="status">Загрузка панели…</p>
     <main id="report-content"></main>
     <nav id="report-nav" aria-label="Разделы" hidden>
       <button type="button" data-section="analytics" aria-current="page">Аналитика</button>
       <button type="button" data-section="products">Товары</button>
+      <button type="button" class="nav-create" id="new-document" aria-label="Создать документ" hidden>+</button>
+      <button type="button" data-section="orders" hidden>Заказы</button>
       <button type="button" data-section="journal">Журнал</button>
     </nav>
   </div>
+  <dialog class="admin-sheet" id="document-sheet" aria-labelledby="sheet-title">
+    <header class="sheet-header">
+      <h2 id="sheet-title"></h2>
+      <button type="button" id="close-document" aria-label="Закрыть">×</button>
+    </header>
+    <div id="sheet-content"></div>
+    <p class="sheet-error" id="sheet-error" role="alert" hidden></p>
+  </dialog>
 </body>
 </html>

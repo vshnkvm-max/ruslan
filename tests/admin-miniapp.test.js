@@ -87,3 +87,89 @@ test('reports require signed data from the dedicated bot and grant no admin sess
     rmSync(directory,{recursive:true,force:true});
   }
 });
+
+test('operators manage reserved orders and post variant stock documents once', async () => {
+  const directory=mkdtempSync(join(tmpdir(),'shop-telegram-ops-'));
+  const messages=[];
+  const {server,db,adminAlerts}=createApp({dbPath:join(directory,'shop.db'),botToken:storefrontToken,
+    adminBotToken:reportToken,adminTelegramIds:'42',adminOperatorIds:'83',adminMiniappUrl:'https://shop.example.com/admin-miniapp',
+    telegramFetch:async (url,options)=>{
+      messages.push({url,body:JSON.parse(options.body)});
+      return new Response(JSON.stringify({ok:true,result:{message_id:1}}));
+    }});
+  try {
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const base='http://127.0.0.1:'+server.address().port;
+    async function send(path,body,expected=200) {
+      const response=await fetch(base+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const data=await response.json();
+      assert.equal(response.status,expected,JSON.stringify(data));
+      return data;
+    }
+    const read=signedData(reportToken,42),ops=signedData(reportToken,83);
+    const run=(action,payload,expected=200,init_data=ops)=>send('admin-miniapp/action',{action,payload,init_data},expected);
+    const stock=id=>db.prepare('SELECT stock FROM products WHERE id=?').get(id).stock;
+    await send('admin-miniapp/orders',{init_data:read},403);
+    await run('supplier',{name:'Недоступно',request_key:'denied'},403,read);
+    const supplier={name:'Маяк',contact:'Отдел поставок',request_key:'supplier-1'};
+    const {id:supplierId}=await run('supplier',supplier);
+    assert.equal((await run('supplier',supplier)).id,supplierId);
+    await run('supplier',{...supplier,name:'маяк',request_key:'supplier-2'},409);
+    const {id}=await run('product',{name:'Фонарь',category:'Для дома',price:500,cost:100,flavors:['Зелёный'],request_key:'product-1'});
+    assert.equal(stock(id),0);
+    const purchase={kind:'purchase',supplier:'Маяк',posted:true,paid:800,request_key:'purchase-1',
+      items:[{product_id:id,cost:100,flavors:[{name:'Зелёный',quantity:6,markup:0},{name:'Синий',quantity:2,markup:50}]}]};
+    await run('document',purchase);
+    await run('document',purchase);
+    assert.equal(stock(id),8);
+
+    const sale={kind:'sale',customer:'Покупатель',posted:false,paid:500,request_key:'sale-1',
+      items:[{product_id:id,price:500,flavors:[{name:'Зелёный',quantity:1}]}]};
+    const {id:saleId}=await run('document',sale);
+    assert.equal(stock(id),8);
+    const getDoc=(kind,id)=>send('admin-miniapp/document',{init_data:ops,kind,id});
+    assert.equal((await getDoc('sale',saleId)).posted,false);
+    await run('post-draft',{kind:'sale',id:saleId});
+    await run('post-draft',{kind:'sale',id:saleId});
+    assert.equal(stock(id),7);
+    const writeoff={kind:'writeoff',reason:'Повреждение',posted:true,request_key:'writeoff-1',
+      items:[{product_id:id,flavors:[{name:'Синий',quantity:1}]}]};
+    const {id:writeoffId}=await run('document',writeoff);
+    await run('document',writeoff);
+    assert.equal(stock(id),6);
+    assert.equal((await getDoc('writeoff',writeoffId)).total,100);
+    await run('document',{...writeoff,request_key:'writeoff-failed',
+      items:[{product_id:id,flavors:[{name:'Зелёный',quantity:1},{name:'Синий',quantity:2}]}]},409);
+    assert.equal(stock(id),6);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM transactions').get().count,2);
+
+    const checkout={init_data:signedData(storefrontToken,21),request_key:'telegram-admin-test-order',delivery_method:'metro',
+      delivery_location:'Гагаринская',items:[{product_id:id,flavor:'Синий',quantity:1,price:550}]};
+    const {order}=await send('storefront/orders',checkout,201);
+    assert.equal(stock(id),5);
+    const list=await send('admin-miniapp/orders',{init_data:ops});
+    assert.deepEqual(list.orders[0].items,[{name:'Фонарь — Синий',price:550,quantity:1}]);
+    assert.equal(list.orders[0].telegram_id,21);
+    assert.equal(list.orders[0].total,650);
+    assert.equal(list.orders[0].address,'Гагаринская');
+    await adminAlerts.flush();
+    await adminAlerts.flush();
+    assert.equal(messages.length,1);
+    assert.equal(messages[0].body.chat_id,'83');
+    assert.equal(messages[0].body.reply_markup.inline_keyboard[0][0].web_app.url,'https://shop.example.com/admin-miniapp?tab=orders');
+    await run('order',{id:order.id,from:'new',status:'accepted'});
+    await run('order',{id:order.id,from:'new',status:'cancelled'},409);
+    await run('order',{id:order.id,from:'accepted',status:'cancelled'});
+    await run('order',{id:order.id,from:'accepted',status:'cancelled'});
+    assert.equal(stock(id),6);
+
+    const report=await send('admin-miniapp/report',{init_data:ops});
+    assert.equal(report.operator,true);
+    assert.equal(report.suppliers[0].name,'Маяк');
+    assert.ok(report.journal.some(row=>row.type==='writeoff'&&row.document_id===writeoffId));
+    assert.equal((await send('admin-miniapp/report',{init_data:read})).operator,undefined);
+  } finally {
+    await new Promise(resolve=>server.close(resolve));
+    rmSync(directory,{recursive:true,force:true});
+  }
+});

@@ -1,18 +1,40 @@
 import { measures, periods, reportToday } from './admin-report.js';
 import { currency, escapeHtml, statisticsChart, stockVariants, units } from './admin-report-view.js';
+import { createDocumentSheet } from './admin-document-sheet.js';
 
 const $ = selector => document.querySelector(selector);
-const sections = {analytics:'Аналитика',products:'Товары',journal:'Журнал'};
+const sections = {analytics:'Аналитика',products:'Товары',orders:'Заказы',journal:'Журнал'};
 const journalTypes = {all:'Все операции',purchase:'Закупки',sale:'Продажи',writeoff:'Списания',income:'Поступления',expense:'Расходы'};
+const orderTabs={new:'Новые',accepted:'В работе',completed:'Готовые',cancelled:'Отменены'};
+const orderActions={accepted:'Принять',completed:'Выполнить',cancelled:'Отменить'};
 const dateTime = new Intl.DateTimeFormat('ru-RU',{
   day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'
 });
 const telegram=window.Telegram?.WebApp;
 const state={
-  section:'analytics',period:'month',date:reportToday(),measure:'revenue',
+  section:new URLSearchParams(location.search).get('tab')==='orders'?'orders':'analytics',period:'month',date:reportToday(),measure:'revenue',
   productQuery:'',category:'',journalType:'all',journalQuery:'',
-  report:null,products:[],journal:[],loaded:false,request:null,displayedPeriod:null,displayedDate:null
+  report:null,products:[],journal:[],suppliers:[],operator:false,loaded:false,request:null,displayedPeriod:null,displayedDate:null,
+  orderTab:'new',orders:[],counts:{},orderNext:null,orderRequest:null,orderLoaded:false,orderPending:false
 };
+
+async function api(route,payload,controller=new AbortController()) {
+  const timeout=setTimeout(()=>controller.abort(),15000);
+  try {
+    const response=await fetch('/api/admin-miniapp/'+route,{
+      method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({init_data:telegram.initData,...payload}),signal:controller.signal
+    });
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'Не удалось загрузить данные.');
+    return result;
+  } catch(error) {
+    if(error.name==='AbortError'||error instanceof TypeError)throw new Error('Связь прервалась. Повторите действие.',{cause:error});
+    throw error;
+  } finally {clearTimeout(timeout);}
+}
+const categories=()=>[...new Set(state.products.map(product=>product.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+const sheet=createDocumentSheet({api,data:()=>({products:state.products,suppliers:state.suppliers,categories:categories()}),afterChange:()=>load(true)});
 
 function notice(text) {
   const status=$('#report-status');
@@ -33,7 +55,7 @@ function renderAnalytics() {
     ${statisticsChart(buckets.map(bucket=>bucket[state.measure]),labels)}
   </section>
   <section class="report-panel">
-    <h2>Заказы</h2>
+    <div class="panel-heading"><h2>Заказы</h2>${state.operator?'<button type="button" class="quiet-button" data-open-orders>Открыть</button>':''}</div>
     <dl class="report-facts"><div><dt>Новые</dt><dd>${units(orders.new)}</dd></div><div><dt>В работе</dt><dd>${units(orders.accepted)}</dd></div></dl>
   </section>
   <section class="report-panel">
@@ -64,13 +86,87 @@ function renderProductRows() {
 function renderJournalRows() {
   const query=state.journalQuery.trim().toLocaleLowerCase('ru');
   const entries=state.journal.filter(entry=>(state.journalType==='all'||entry.type===state.journalType)&&
-    (!query||entry.label.toLocaleLowerCase('ru').includes(query)));
+    (!query||[entry.label,entry.party].some(value=>value?.toLocaleLowerCase('ru').includes(query))));
   $('#report-list').innerHTML=entries.map(entry=>`<article class="report-panel list-card">
     <div class="list-title">
-      <div><h2>${escapeHtml(entry.label)}</h2><p>${dateTime.format(new Date(entry.date))} · ${escapeHtml(entry.status)}</p></div>
+      <div><h2>${entry.document_id?`<button type="button" class="journal-link" data-document="${entry.document_id}" data-kind="${entry.type}">${escapeHtml(entry.label)} <span aria-hidden="true">›</span></button>`:escapeHtml(entry.label)}</h2>
+        <p>${dateTime.format(new Date(entry.date))} · ${escapeHtml(entry.status)}</p>
+        ${entry.party?`<p>${escapeHtml(entry.party)}</p>`:''}</div>
       <strong>${currency(entry.total)}</strong>
     </div>
   </article>`).join('') || '<p class="empty-state">Операции не найдены.</p>';
+}
+
+function orderCard(order) {
+  const username=String(order.username??'').replace(/^@/,'');
+  const hasUsername=/^[a-z0-9_]{1,32}$/i.test(username);
+  const userUrl=hasUsername?'https://t.me/'+username:
+    Number.isSafeInteger(order.telegram_id)&&order.telegram_id>0?'tg://user?id='+order.telegram_id:'';
+  const actions=order.status==='new'?['accepted','cancelled']:order.status==='accepted'?['completed','cancelled']:[];
+  const meeting=order.meeting_date?.split('-').reverse().join('.');
+  return `<article class="report-panel order-card" data-order="${order.id}">
+    <div class="order-heading">
+      <div><span class="order-number">Заказ #${order.id}</span><h2>${escapeHtml(order.name)}</h2>
+      ${userUrl?`<a class="order-chat" href="${userUrl}">${hasUsername?'@'+escapeHtml(username):'Написать в Telegram'}</a>`:''}</div>
+      <time datetime="${escapeHtml(order.created_at)}">${dateTime.format(new Date(order.created_at))}</time>
+    </div>
+    <ul class="order-items" aria-label="Состав заказа">${order.items.map(item=>`<li><span>${escapeHtml(item.name)} <small>× ${units(item.quantity)}</small></span>
+      <strong>${currency(item.price*item.quantity)}</strong></li>`).join('')||'<li class="report-note">Состав заказа не указан.</li>'}</ul>
+    <div class="order-receiving"><strong>${escapeHtml(order.delivery||'Получение не указано')}</strong>
+      ${order.address?`<span>${escapeHtml(order.address)}</span>`:''}
+      ${meeting?`<span>Дата встречи ${escapeHtml(meeting)}</span>`:''}</div>
+    <div class="document-total"><span>Итого</span><strong>${currency(order.total)}</strong></div>
+    ${actions.length?`<div class="order-actions">${actions.map(status=>`<button type="button" class="${status==='cancelled'?'admin-danger':'admin-primary'}"
+      data-order-status="${status}" data-from="${order.status}" ${state.orderPending?'disabled':''}>${orderActions[status]}</button>`).join('')}</div>`:''}
+  </article>`;
+}
+
+function renderOrders() {
+  $('#report-content').innerHTML=`<div class="order-tabs" role="group" aria-label="Статус заказа">
+      ${Object.entries(orderTabs).map(([key,label])=>`<button type="button" aria-pressed="${state.orderTab===key}" data-order-tab="${key}">${label}${state.counts[key]?` <span>${units(state.counts[key])}</span>`:''}</button>`).join('')}
+    </div>
+    <div id="order-list">${state.orders.map(orderCard).join('')||`<p class="empty-state">${state.orderLoaded?'Заказов с этим статусом нет.':'Загрузка заказов…'}</p>`}</div>
+    ${state.orderNext?`<button type="button" id="more-orders" class="admin-secondary">Показать ещё</button>`:''}`;
+}
+
+async function loadOrders({more=false,quiet=false}={}) {
+  if(!state.operator||state.orderPending)return;
+  if(quiet&&(state.orderRequest||state.orders.length>40))return;
+  state.orderRequest?.abort();
+  const request=new AbortController();
+  state.orderRequest=request;
+  const status=state.orderTab;
+  try {
+    const result=await api('orders',{status,before_id:more?state.orderNext:undefined},request);
+    if(state.orderRequest!==request)return;
+    const orders=more?[...state.orders,...result.orders]:result.orders;
+    const changed=!state.orderLoaded||JSON.stringify(state.orders)!==JSON.stringify(orders)||JSON.stringify(state.counts)!==JSON.stringify(result.counts);
+    state.orders=orders;state.counts=result.counts;state.orderNext=result.next;state.orderLoaded=true;
+    if(state.section==='orders'&&changed)renderOrders();
+    if(state.section==='orders')notice('');
+  } catch(error) {
+    if(state.orderRequest===request&&state.section==='orders'&&!quiet)notice(error.message);
+  } finally {if(state.orderRequest===request)state.orderRequest=null;}
+}
+
+async function changeOrder(button) {
+  if(state.orderPending)return;
+  const id=Number(button.closest('[data-order]').dataset.order),{from,orderStatus:status}=button.dataset;
+  if(status==='cancelled'&&!window.confirm('Отменить заказ #'+id+'?'))return;
+  state.orderRequest?.abort();state.orderRequest=null;
+  state.orderPending=true;
+  const buttons=[...document.querySelectorAll('[data-order-status]')];
+  buttons.forEach(control=>{control.disabled=true;});
+  let errorMessage='';
+  try {await api('action',{action:'order',payload:{id,from,status}});}
+  catch(error) {errorMessage=error.message;}
+  finally {
+    state.orderPending=false;
+    document.querySelectorAll('[data-order-status]').forEach(control=>{control.disabled=false;});
+  }
+  if(errorMessage)await loadOrders();
+  else await load(true);
+  if(errorMessage&&state.section==='orders')notice(errorMessage);
 }
 
 function optionsAt(entries,selection) {
@@ -80,17 +176,17 @@ function optionsAt(entries,selection) {
 function render() {
   if(!state.loaded)return;
   $('#section-title').textContent=sections[state.section];
-  for(const tab of $('#report-nav').querySelectorAll('button')) {
+  for(const tab of $('#report-nav').querySelectorAll('[data-section]')) {
     if(tab.dataset.section===state.section)tab.setAttribute('aria-current','page');
     else tab.removeAttribute('aria-current');
   }
   const content=$('#report-content');
   if(state.section==='analytics'){content.innerHTML=renderAnalytics();return;}
+  if(state.section==='orders'){renderOrders();return;}
   if(state.section==='products'){
-    const categories=[...new Set(state.products.map(product=>product.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
     content.innerHTML=`<div class="report-filters">
       <input type="search" id="product-query" aria-label="Поиск товара" placeholder="Поиск товара" value="${escapeHtml(state.productQuery)}">
-      <select id="product-category" aria-label="Категория">${optionsAt([['','Все категории'],...categories.map(name=>[name,name])],state.category)}</select>
+      <select id="product-category" aria-label="Категория">${optionsAt([['','Все категории'],...categories().map(name=>[name,name])],state.category)}</select>
     </div><div id="report-list"></div>`;
     renderProductRows();
     return;
@@ -109,28 +205,28 @@ async function load(includeLists=!state.loaded) {
   const loading=$('#report-content');
   const {period,date}=state;
   loading.setAttribute('aria-busy','true');
-  const timeout=setTimeout(()=>request.abort(),15000);
   try {
-    const response=await fetch('/api/admin-miniapp/report',{
-      method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({init_data:telegram.initData,period,date,includeLists}),
-      signal:request.signal
-    });
-    const result=await response.json();
+    const result=await api('report',{period,date,includeLists},request);
     if(state.request!==request)return;
-    if(!response.ok)throw new Error(result.error||'Не удалось загрузить отчёт.');
     state.report=result.report;
     state.displayedPeriod=period;
     state.displayedDate=date;
     if(includeLists){
       state.products=result.products;
       state.journal=result.journal;
+      state.operator=Boolean(result.operator);
+      state.suppliers=result.suppliers??[];
+      $('#new-document').hidden=!state.operator;
+      $('#report-nav [data-section=orders]').hidden=!state.operator;
+      $('#report-nav').classList.toggle('operator-nav',state.operator);
+      if(!state.operator&&state.section==='orders')state.section='analytics';
       if(!state.products.some(product=>product.category===state.category))state.category='';
     }
     state.loaded=true;
     notice('');
     $('#report-nav').hidden=false;
     render();
+    if(state.section==='orders')void loadOrders();
   } catch(error) {
     if(state.request!==request)return;
     if(state.loaded){
@@ -138,21 +234,25 @@ async function load(includeLists=!state.loaded) {
       state.date=state.displayedDate;
       render();
     }
-    if(error.name==='AbortError'||error instanceof TypeError)notice('Связь прервалась. Нажмите «Обновить».');
-    else notice(error.message);
+    notice(error.message);
   } finally {
-    clearTimeout(timeout);
     if(state.request===request)loading.removeAttribute('aria-busy');
   }
 }
 
-$('#report-nav').addEventListener('click',event=>{
-  const tab=event.target.closest('[data-section]');
-  if(!tab||tab.dataset.section===state.section)return;
-  state.section=tab.dataset.section;
+function showSection(section) {
+  if(section===state.section)return;
+  state.section=section;
   window.scrollTo(0,0);
   render();
+  if(section==='orders')void loadOrders();
+  if(section==='analytics')void load(false);
+}
+$('#report-nav').addEventListener('click',event=>{
+  const tab=event.target.closest('[data-section]');
+  if(tab)showSection(tab.dataset.section);
 });
+$('#new-document').addEventListener('click',()=>sheet.showMenu());
 $('#report-content').addEventListener('click',event=>{
   const period=event.target.closest('[data-period]');
   if(period && period.dataset.period!==state.period){
@@ -161,6 +261,21 @@ $('#report-content').addEventListener('click',event=>{
   }
   const measure=event.target.closest('[data-measure]');
   if(measure){state.measure=measure.dataset.measure;render();}
+  if(event.target.closest('[data-open-orders]'))showSection('orders');
+  const orderTab=event.target.closest('[data-order-tab]');
+  if(orderTab&&orderTab.dataset.orderTab!==state.orderTab){
+    state.orderTab=orderTab.dataset.orderTab;state.orders=[];state.orderNext=null;state.orderLoaded=false;
+    renderOrders();void loadOrders();
+  }
+  const status=event.target.closest('[data-order-status]');
+  if(status)void changeOrder(status);
+  if(event.target.closest('#more-orders'))void loadOrders({more:true});
+  const document=event.target.closest('[data-document]');
+  if(document)void sheet.showDocument(document.dataset.kind,Number(document.dataset.document));
+  const chat=event.target.closest('.order-chat');
+  if(chat?.href.startsWith('https://t.me/')&&telegram?.openTelegramLink){
+    try {telegram.openTelegramLink(chat.href);event.preventDefault();} catch { /* The link still opens normally. */ }
+  }
 });
 $('#report-content').addEventListener('input',event=>{
   if(event.target.id==='product-query'){state.productQuery=event.target.value;renderProductRows();}
@@ -172,6 +287,10 @@ $('#report-content').addEventListener('change',event=>{
   if(event.target.id==='journal-type'){state.journalType=event.target.value;renderJournalRows();}
 });
 $('#reload').addEventListener('click',()=>void load(true));
+setInterval(()=>{if(state.section==='orders'&&!document.hidden)void loadOrders({quiet:true});},10000);
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&state.section==='orders')void loadOrders({quiet:true});
+});
 
 telegram?.ready?.();
 telegram?.expand?.();

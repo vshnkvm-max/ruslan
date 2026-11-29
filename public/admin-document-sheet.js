@@ -1,0 +1,247 @@
+import { currency, escapeHtml as e, units } from './admin-report-view.js';
+
+const documentTypes={
+  sale:{label:'Продажа',party:'Покупатель',field:'customer'},
+  purchase:{label:'Закупка',party:'Поставщик',field:'supplier'},
+  writeoff:{label:'Списание',party:'Причина списания',field:'reason'}
+};
+const menu=[...Object.entries(documentTypes).map(([kind,{label}])=>[kind,label]),['product','Товар'],['supplier','Поставщик']];
+const field=(name,label,attrs='',value='')=>`<label>${label}<input name="${name}" value="${e(value)}" ${attrs}></label>`;
+const number = 'type="number" inputmode="numeric" min="0" max="100000000" required';
+const quantityInput = 'type="number" inputmode="numeric" min="0" max="1000000" required';
+
+export function createDocumentSheet({api, data, afterChange}) {
+  const sheet=document.querySelector('#document-sheet'), title=sheet.querySelector('h2');
+  const content=sheet.querySelector('#sheet-content'), error=sheet.querySelector('#sheet-error');
+  let draft, busy=false, viewId=0;
+
+  function showError(message='') { error.textContent=message;error.hidden=!message; }
+  function open(titleText,html) {
+    title.textContent=titleText;
+    content.innerHTML=html;
+    showError();
+    if(!sheet.open)sheet.showModal();
+    sheet.scrollTop=0;
+  }
+  function showMenu() {
+    if(busy)return;
+    draft=null;
+    open('Создать документ',`<div class="sheet-menu">${menu.map(([kind,label])=>`<button type="button" data-kind="${kind}">${label}<span aria-hidden="true">›</span></button>`).join('')}</div>`);
+  }
+  function showForm(kind) {
+    const key=crypto.randomUUID();
+    if(kind==='product'||kind==='supplier'){
+      draft={kind,key};
+      const {categories}=data();
+      open(kind==='product'?'Новый товар':'Новый поставщик',`<form id="sheet-form" class="sheet-form">
+        ${field('name','Название','maxlength="200" required')}
+        ${kind==='product'?
+          `${field('sku','Артикул','maxlength="40" placeholder="Будет создан автоматически"')}
+          ${field('category','Категория','maxlength="80" list="sheet-categories"')}
+          <datalist id="sheet-categories">${categories.map(name=>`<option value="${e(name)}"></option>`).join('')}</datalist>
+          <div class="sheet-columns">${field('price','Розничная цена, ₽',number,0)}${field('cost','Себестоимость, ₽',number,0)}</div>
+          <label>Варианты<textarea name="variants" rows="3" placeholder="Каждый вариант с новой строки" maxlength="4100"></textarea></label>
+          <label>Описание<textarea name="description" rows="3" maxlength="2000"></textarea></label>`
+          :field('contact','Контакты','maxlength="200" placeholder="Телефон или Telegram"')}
+        <button class="admin-primary" type="submit">Сохранить</button>
+      </form>`);
+      return;
+    }
+    const type=documentTypes[kind];
+    const suppliers=data().suppliers;
+    draft={kind,key,lines:new Map()};
+    open(type.label,`<form id="sheet-form" class="sheet-form">
+      ${field(type.field,type.party,'maxlength="200" required')}
+      ${kind==='purchase'&&suppliers.length?`<label>Из списка поставщиков<select id="supplier-choice"><option value="">Выбрать поставщика</option>${suppliers.map(({name,contact})=>`<option value="${e(name)}">${e(name)}${contact?' · '+e(contact):''}</option>`).join('')}</select></label>`:''}
+      <section class="document-picker" aria-label="Выбор товаров">
+        <label>Добавить товары<input id="pick-query" type="search" placeholder="Название или артикул"></label>
+        <div class="pick-items" id="pick-items"></div>
+      </section>
+      <section class="document-selection" aria-label="Строки документа">
+        <h3>Выбранные товары</h3><div id="document-lines"></div>
+      </section>
+      ${kind==='writeoff'?'':`<div class="sheet-columns">${field('paid','Оплачено, ₽',number,0)}
+      <button class="admin-secondary" type="button" id="pay-total">Вся сумма</button></div>`}
+      <label>Комментарий<textarea name="comment" rows="2" maxlength="2000"></textarea></label>
+      <div class="document-total"><span>Итого</span><strong id="document-total">0 ₽</strong></div>
+      <button type="submit" class="admin-primary" value="posted">Провести ${{sale:'продажу',purchase:'закупку',writeoff:'списание'}[kind]}</button>
+      <button type="submit" class="admin-secondary" value="draft">Сохранить черновик</button>
+    </form>`);
+    renderPicker();
+    renderLines();
+  }
+  function renderPicker() {
+    const query=content.querySelector('#pick-query').value.trim().toLocaleLowerCase('ru');
+    const products=data().products.filter(product=>product.active&&(draft.kind==='purchase'||product.stock>0)&&
+      [product.name,product.sku].some(value=>value?.toLocaleLowerCase('ru').includes(query)));
+    const list=products.slice(0,20).map(product=>`<button type="button" data-pick="${product.id}" ${draft.lines.has(product.id)?'disabled':''}>
+      <span><strong>${e(product.name)}</strong><small>${units(product.stock)} шт. · ${currency(draft.kind==='sale'?product.price:product.cost)}</small></span>
+      <span class="pick-icon" aria-hidden="true">${draft.lines.has(product.id)?'✓':'+'}</span>
+    </button>`);
+    if(products.length>20)list.push('<p class="report-note">Уточните поиск, чтобы увидеть другие товары.</p>');
+    content.querySelector('#pick-items').innerHTML=list.join('')||'<p class="report-note">Товары не найдены.</p>';
+  }
+  const count = line=>line.variants?.reduce((sum,option)=>sum+option.quantity,0)??line.quantity;
+  const total = ()=>[...draft.lines.values()].reduce((sum,line)=>sum+count(line)*line.unit,0);
+  function updateTotals() {
+    content.querySelector('#document-total').textContent=currency(total());
+    for(const [id,line] of draft.lines){
+      content.querySelector(`[data-row-total="${id}"]`).textContent=currency(line.unit*count(line));
+      const countLabel=content.querySelector(`[data-count="${id}"]`);
+      if(countLabel)countLabel.textContent=units(count(line))+' шт.';
+    }
+  }
+  function stepper(value,label,scope='',index='') {
+    return `<div class="quantity-stepper">
+      <button type="button" data-step="-1" aria-label="Уменьшить ${e(label)}">−</button>
+      <input aria-label="${e(label)}" ${quantityInput} value="${value}" data-field="quantity" ${scope} ${index}>
+      <button type="button" data-step="1" aria-label="Увеличить ${e(label)}">+</button>
+    </div>`;
+  }
+  function renderLines() {
+    const previouslyOpen=new Set([...content.querySelectorAll('details[open]')].map(details=>details.closest('[data-line]').dataset.line));
+    const purchase=draft.kind==='purchase';
+    content.querySelector('#document-lines').innerHTML=[...draft.lines].map(([id,line])=>{
+      const showVariants=line.variants||purchase;
+      return `<article class="document-line" data-line="${id}">
+        <div class="document-line-heading"><strong>${e(line.product.name)}</strong><button type="button" data-remove aria-label="Убрать ${e(line.product.name)}">×</button></div>
+        <div class="document-line-controls">
+          ${line.variants?`<span class="line-count" data-count="${id}">${units(count(line))} шт.</span>`:stepper(line.quantity,'Количество '+line.product.name)}
+          ${draft.kind==='writeoff'?`<span class="line-count">${currency(line.unit)} за шт.</span>`:`<label class="unit-input">${purchase?'Закупка':'Цена'} за шт., ₽<input aria-label="Цена за штуку" ${number} data-field="unit" value="${line.unit}"></label>`}
+        </div>
+        ${showVariants?`<details ${previouslyOpen.has(String(id))||line.variants&&line.variants.every(option=>!option.quantity)?'open':''}>
+          <summary>Варианты ${line.variants?`· ${line.variants.length}`:''}</summary>
+          ${line.variants?.map((option,index)=>`<div class="variant-line">
+            <div>${e(option.name??'Без варианта')}${option.stock!==null?`<small>На складе ${units(option.stock)} шт.</small>`:''}</div>
+            ${stepper(option.quantity,'Количество '+(option.name??'без варианта'), 'data-variant',`data-index="${index}"`)}
+            ${purchase?`<label class="variant-markup">Наценка, ₽<input type="number" inputmode="text" min="-100000000" max="100000000" value="${option.markup}" data-field="markup" data-variant data-index="${index}"></label>`:''}
+          </div>`).join('')??''}
+          ${purchase?`<div class="variant-add"><input aria-label="Название нового варианта" maxlength="80" placeholder="Новый вариант"><button type="button" data-add-variant aria-label="Добавить вариант">+</button></div>`:''}
+        </details>`:''}
+        <div class="line-total" data-row-total="${id}"></div>
+      </article>`;
+    }).join('')||'<p class="report-note">Добавьте товар из списка выше.</p>';
+    updateTotals();
+  }
+  function addProduct(id) {
+    if(draft.lines.size>=100){showError('В документ можно добавить до 100 товаров.');return;}
+    const product=data().products.find(item=>item.id===id);
+    if(!product||draft.lines.has(id))return;
+    const purchase=draft.kind==='purchase';
+    const hasVariants=product.flavor_options.length>0||product.flavor_stock_tracked;
+    const variantNames=product.flavor_options.map(option=>({...option,quantity:0}));
+    const variants=purchase?variantNames:variantNames.filter(option=>option.stock>0);
+    if(!purchase&&product.unassigned_stock>0)variants.unshift({name:null,stock:product.unassigned_stock,quantity:0});
+    draft.lines.set(id,{product,quantity:1,unit:draft.kind==='sale'?product.price:product.cost,
+      variants:hasVariants&&(purchase||product.flavor_stock_tracked)&&variants.length?variants:null});
+    renderPicker();
+    renderLines();
+  }
+  function updateLine(input) {
+    const line=draft?.lines?.get(Number(input.closest('[data-line]')?.dataset.line));
+    if(!line)return;
+    const target=input.hasAttribute('data-variant')?line.variants[Number(input.dataset.index)]:line;
+    target[input.dataset.field]=Number(input.value)||0;
+    updateTotals();
+  }
+  async function submit(action,payload) {
+    if(busy)return;
+    busy=true;showError();
+    const disabled=[...content.querySelectorAll('button,input,select,textarea')].filter(control=>!control.disabled);
+    disabled.forEach(control=>{control.disabled=true;});
+    try {
+      await api('action',{action,payload});
+      await afterChange();
+      sheet.close();
+    } catch(err) {
+      showError(err.message);
+    } finally {
+      busy=false;disabled.forEach(control=>{control.disabled=false;});
+    }
+  }
+  function getPayload(form,posted) {
+    const raw=Object.fromEntries(new FormData(form)), kind=draft.kind;
+    if(kind==='product')return {name:raw.name,sku:raw.sku.trim()||undefined,category:raw.category,price:Number(raw.price),
+      cost:Number(raw.cost),description:raw.description,flavors:raw.variants.split(/\r?\n/).map(name=>name.trim()).filter(Boolean),request_key:draft.key};
+    if(kind==='supplier')return {...raw,request_key:draft.key};
+    const purchase=kind==='purchase',type=documentTypes[kind];
+    const items=[...draft.lines.values()].map(line=>({
+      product_id:line.product.id,[purchase?'cost':'price']:line.unit,quantity:line.quantity,
+      ...(line.variants?{flavors:line.variants.map(({name,quantity,markup})=>({name,quantity,...(purchase?{markup}:{})}))}:{})
+    }));
+    return {kind,[type.field]:raw[type.field],comment:raw.comment,paid:Number(raw.paid||0),items,posted,request_key:draft.key};
+  }
+  async function showDocument(kind,id) {
+    if(busy)return;
+    const current=++viewId;
+    open(documentTypes[kind].label+' #'+id,'<p class="report-note">Загрузка документа…</p>');
+    try {
+      const doc=await api('document',{kind,id});
+      if(current!==viewId||!sheet.open)return;
+      content.innerHTML=`<p class="report-note">${e(doc.party)} · ${doc.posted?'Проведён':'Черновик'}</p>
+        ${doc.comment?`<p class="report-note">${e(doc.comment)}</p>`:''}
+        <ul class="document-preview">${doc.items.map(item=>`<li><div><strong>${e(item.name)}</strong>
+          <small>${units(item.quantity)} шт. × ${currency(item.price??item.cost)}</small>
+          ${item.flavors?.filter(option=>option.quantity).map(option=>`<small>${e(option.name??'Без варианта')} · ${units(option.quantity)} шт.</small>`).join('')??''}
+        </div><strong>${currency(item.quantity*(item.price??item.cost))}</strong></li>`).join('')}</ul>
+        <div class="document-total"><span>Итого</span><strong>${currency(doc.total)}</strong></div>
+        ${kind==='writeoff'?'':`<p class="report-note">Оплачено ${currency(doc.paid)}</p>`}
+        ${doc.posted?'':`<button class="admin-primary" data-post-draft="${id}" data-kind-name="${kind}">Провести документ</button>`}`;
+    } catch(err) {if(current===viewId)showError(err.message);}
+  }
+  sheet.addEventListener('close',()=>{
+    if(sheet.open)return;
+    viewId++;draft=null;content.replaceChildren();
+  });
+  sheet.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+  sheet.addEventListener('click',event=>{
+    if(busy)return;
+    if(event.target===sheet||event.target.closest('#close-document')){sheet.close();return;}
+    const button=event.target.closest('button');
+    if(!button)return;
+    const {kind,pick,step,postDraft,kindName}=button.dataset;
+    if(kind)showForm(kind);
+    if(pick)addProduct(Number(pick));
+    if(postDraft)void submit('post-draft',{kind:kindName,id:Number(postDraft)});
+    if(button.id==='pay-total')content.querySelector('[name=paid]').value=total();
+    const id=Number(button.closest('[data-line]')?.dataset.line);
+    if(button.hasAttribute('data-remove')){
+      draft.lines.delete(id);renderPicker();renderLines();
+    }
+    if(step){
+      const input=button.parentElement.querySelector('input');
+      input.value=Math.max(0,Math.min(1000000,(Number(input.value)||0)+Number(step)));
+      updateLine(input);
+    }
+    if(button.hasAttribute('data-add-variant')){
+      const input=button.parentElement.querySelector('input'),name=input.value.trim().normalize('NFC');
+      if(!name){input.focus();return;}
+      const line=draft.lines.get(id);
+      const options=line.variants??[];
+      if(options.length>=50||options.some(option=>option.name.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru'))){showError('Проверьте название варианта. Можно добавить до 50 разных вариантов.');return;}
+      line.variants=[...options,{name,stock:0,quantity:1,markup:0}];
+      renderLines();
+    }
+  });
+  sheet.addEventListener('input',event=>{
+    if(event.target.id==='pick-query')renderPicker();
+    if(event.target.dataset.field)updateLine(event.target);
+  });
+  sheet.addEventListener('change',event=>{
+    if(event.target.id==='supplier-choice'&&event.target.value)content.querySelector('[name=supplier]').value=event.target.value;
+  });
+  sheet.addEventListener('keydown',event=>{
+    if(event.key==='Enter'&&event.target.matches('#pick-query,.variant-add input')){
+      event.preventDefault();
+      event.target.closest('.variant-add')?.querySelector('button').click();
+    }
+  });
+  sheet.addEventListener('submit',event=>{
+    event.preventDefault();
+    const kind=draft.kind;
+    if(draft.lines&&!draft.lines.size){showError('Добавьте товары в документ.');return;}
+    const payload=getPayload(event.target,event.submitter?.value==='posted');
+    void submit(Object.hasOwn(documentTypes,kind)?'document':kind,payload);
+  });
+  return {showMenu,showDocument};
+}

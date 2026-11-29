@@ -20,7 +20,8 @@ import { createStorefrontReviews } from './lib/storefront-reviews.js';
 import { createReviewMedia } from './lib/review-media.js';
 import { createCustomerBalances } from './lib/customer-balances.js';
 import { createCustomerHistory } from './lib/customer-history.js';
-import { createAdminMiniapp } from './lib/admin-miniapp.js';
+import { adminTelegramIds as parseTelegramIds, createAdminMiniapp } from './lib/admin-miniapp.js';
+import { createAdminMiniappAlerts } from './lib/admin-miniapp-alerts.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const sessionDuration = 12 * 60 * 60 * 1000;
@@ -58,21 +59,48 @@ function imageValue(value, allowLegacy=false) {
 }
 
 export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend,
-  adminBotToken=process.env.ADMIN_REPORT_BOT_TOKEN||'',adminTelegramIds=process.env.ADMIN_REPORT_TELEGRAM_IDS||''}={}) {
+  adminBotToken=process.env.ADMIN_REPORT_BOT_TOKEN||'',adminTelegramIds=process.env.ADMIN_REPORT_TELEGRAM_IDS||'',
+  adminOperatorIds=process.env.ADMIN_REPORT_OPERATOR_IDS||'',adminMiniappUrl=process.env.ADMIN_REPORT_URL||''}={}) {
   const db=openDatabase(dbPath);
   const productImages=createProductImages(db,imageValue,fail);
   const documents=createInventoryDocuments(db,{fail,str,num,bool,token});
-  const adminMiniapp=createAdminMiniapp(db,{token:adminBotToken,storefrontToken:botToken,orderBotToken,ids:adminTelegramIds,fail});
+  const adminToken=adminBotToken!==botToken&&adminBotToken!==orderBotToken?adminBotToken:'';
+  const operators=parseTelegramIds(adminOperatorIds);
+  const adminAlerts=createAdminMiniappAlerts(db,{token:adminToken,recipients:adminToken?operators:[],url:adminMiniappUrl,fetchImpl:telegramFetch});
   const serveStatic=createStaticAssets(root);
   const getSettings=key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key).value);
   const referrals=createStorefrontReferrals(db,{botToken,fail,settings:()=>getSettings('referral'),botUsername:()=>getSettings('shop').botUsername||'gas_shop_vape_bot'});
   const orderPush=createOrderPush(db,{fail,send:pushSend});
-  const storefrontOrders=createStorefrontOrders(db,{botToken,fail,referrals,enqueuePush:orderPush.enqueue});
+  const storefrontOrders=createStorefrontOrders(db,{botToken,fail,referrals,enqueuePush:orderPush.enqueue,enqueueAdminAlert:adminAlerts.enqueue});
   const customerHistory=createCustomerHistory(db,{botToken,fail,orders:storefrontOrders});
   const customerBalances=createCustomerBalances(db,{fail,num,str});
   const reviewMedia=createReviewMedia(db,{directory:resolve(dirname(dbPath),'review-media'),botToken,fail});
   const storefrontReviews=createStorefrontReviews(db,{botToken,fail,serialize:rows=>reviewMedia.serialize(rows,{publicView:true})});
   const notifier=createOrderNotifier(db,{token:orderBotToken,chatId:orderChatId,usernames:orderManagerUsernames,fetchImpl:telegramFetch});
+  function createProduct(b) {
+    const key=b.request_key===undefined?null:str(b.request_key,'Ключ товара',80);
+    const existing=key?db.prepare('SELECT id,deleted FROM products WHERE create_key=?').get(key):null;
+    if(existing){if(existing.deleted)fail(409,'Этот товар уже удалён. Откройте новую форму.');return {id:existing.id,repeated:true};}
+    b.stock??=0;
+    if(num(b.stock,'Остаток',1000000)!==0)fail(400,'Новый товар создаётся без остатков. Добавьте поступление через закупку.');
+    b.sku??=token().slice(0,32);
+    const flavors=JSON.stringify(validateFlavors(b.flavors??[]));
+    const p=validateProduct(b),sort=num(b.sort_order??100,'Сортировка',1000000),fit=choice(b.image_fit??'auto',['auto','contain','cover']);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const r=db.prepare('INSERT INTO products (name,sku,category,price,cost,stock,active,image,description,short_description,sort_order,create_key,image_fit,flavors) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...p,sort,key,fit,flavors);
+      const id=Number(r.lastInsertRowid);
+      productImages.replace(id,b);
+      db.exec('COMMIT');return {id};
+    } catch(error){db.exec('ROLLBACK');throw error;}
+  }
+  const adminMiniapp=createAdminMiniapp(db,{
+    token:adminToken,readers:parseTelegramIds(adminTelegramIds),operators,fail,str,num,documents,storefrontOrders,createProduct
+  });
+  const adminMiniappEndpoints={
+    report:[adminMiniapp.read,24000],orders:[adminMiniapp.orders,24000],
+    document:[adminMiniapp.getDocument,24000],action:[adminMiniapp.action,1024*1024]
+  };
   const attempts=new Map();
   let activePasswordWork=0;
   async function passwordWork(work) {
@@ -95,6 +123,8 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     reviews:reviewMedia.serialize(db.prepare('SELECT r.*,c.name AS customer_name,p.name AS product_name FROM reviews r JOIN customers c ON c.id=r.customer_id JOIN products p ON p.id=r.product_id ORDER BY r.created_at DESC').all()),
     sales:db.prepare('SELECT * FROM sales WHERE deleted=0 ORDER BY id DESC').all().map(row=>({...row,items:JSON.parse(row.items)})),
     purchases:db.prepare('SELECT * FROM purchases WHERE deleted=0 ORDER BY id DESC').all().map(p=>({...p,items:JSON.parse(p.items)})),
+    writeoffs:db.prepare('SELECT id,reason,posted,total,comment,items,created_at FROM writeoffs WHERE deleted=0 ORDER BY id DESC').all()
+      .map(row=>({...row,items:JSON.parse(row.items)})),
     referrals:referrals.adminList(),
     banners:db.prepare('SELECT * FROM banners ORDER BY id').all().map(serializeBanner),shop:getSettings('shop'),referral:getSettings('referral')
   });
@@ -156,7 +186,12 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           if(origin.host!==req.headers.host) fail(403,'Недопустимый источник запроса.');
         }
         if(path==='/api/health'&&method==='GET') return json(res,200,{ok:true});
-        if(path==='/api/admin-miniapp/report'&&method==='POST')return json(res,200,adminMiniapp(await body(req,24000)));
+        const adminMiniappRoute=path.match(/^\/api\/admin-miniapp\/(report|orders|document|action)$/);
+        if(adminMiniappRoute){
+          if(method!=='POST')fail(405,'Метод не поддерживается.');
+          const [handle,maxSize]=adminMiniappEndpoints[adminMiniappRoute[1]];
+          return json(res,200,handle(await body(req,maxSize)));
+        }
         if(path==='/api/storefront'&&method==='GET') {
           const shop=getSettings('shop');
           delete shop.managerTelegramId;
@@ -337,21 +372,8 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
         }
         if(path==='/api/customers'&&method==='POST') {const c=validateCustomer(await body(req));const result=db.prepare('INSERT INTO customers (name,username,phone,email,city,status,banned,joined,referral_code) VALUES (?,?,?,?,?,?,?,?,?)').run(...c,new Date().toISOString(),token().slice(0,12));return json(res,201,{id:Number(result.lastInsertRowid)});}
         if(path==='/api/products'&&method==='POST') {
-          const b=await body(req),key=b.request_key===undefined?null:str(b.request_key,'Ключ товара',80);
-          const existing=key?db.prepare('SELECT id,deleted FROM products WHERE create_key=?').get(key):null;
-          if(existing){if(existing.deleted)fail(409,'Этот товар уже удалён. Откройте новую форму.');return json(res,200,{id:existing.id});}
-          b.stock??=0;
-          if(num(b.stock,'Остаток',1000000)!==0)fail(400,'Новый товар создаётся без остатков. Добавьте поступление через закупку.');
-          b.sku??=token().slice(0,32);
-          const flavors=JSON.stringify(validateFlavors(b.flavors??[]));
-          const p=validateProduct(b),sort=num(b.sort_order??100,'Сортировка',1000000),fit=choice(b.image_fit??'auto',['auto','contain','cover']);
-          db.exec('BEGIN IMMEDIATE');
-          try {
-            const r=db.prepare('INSERT INTO products (name,sku,category,price,cost,stock,active,image,description,short_description,sort_order,create_key,image_fit,flavors) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...p,sort,key,fit,flavors);
-            const id=Number(r.lastInsertRowid);
-            productImages.replace(id,b);
-            db.exec('COMMIT');return json(res,201,{id});
-          } catch(error){db.exec('ROLLBACK');throw error;}
+          const {id,repeated}=createProduct(await body(req));
+          return json(res,repeated?200:201,{id});
         }
         if(path==='/api/banners'&&method==='POST') {const p=validateBanner(await body(req));const r=db.prepare('INSERT INTO banners (title,subtitle,color,link,active,image,description) VALUES (?,?,?,?,?,?,?)').run(...p);return json(res,201,{id:Number(r.lastInsertRowid)});}
         const documentMatch=path.match(/^\/api\/(purchases|sales)(?:\/(\d+))?$/);
@@ -415,9 +437,9 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   });
   server.requestTimeout=90000;
   server.headersTimeout=20000;
-  server.on('listening',()=>{notifier.start();orderPush.start();});
-  server.on('close',()=>{notifier.stop();orderPush.stop();reviewMedia.stop();db.close();});
-  return {server,db,notifier,orderPush};
+  server.on('listening',()=>{notifier.start();orderPush.start();adminAlerts.start();});
+  server.on('close',()=>{notifier.stop();orderPush.stop();adminAlerts.stop();reviewMedia.stop();db.close();});
+  return {server,db,notifier,orderPush,adminAlerts};
 }
 
 function validateCustomer(b) {
