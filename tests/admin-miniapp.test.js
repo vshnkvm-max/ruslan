@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,12 +36,22 @@ test('inventory reports group calendar periods in Moscow and count linked sales 
   assert.equal(inventoryReport(data,'month','2024-02-29').labels.length,29);
 });
 
-const reportToken='test:read-only-admin';
-const storefrontToken='test:storefront';
-function signedData(token,id,age=0) {
-  const params=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)-age),user:JSON.stringify({id})});
+const adminBotId='1010000001';
+const storefrontBotId='1010000002';
+const storefrontToken=storefrontBotId+':test-storefront';
+const {publicKey:adminVerificationKey,privateKey:telegramTestSigningKey}=generateKeyPairSync('ed25519');
+function adminData(id,{botId=adminBotId,age=0,padded=false}={}) {
+  const user=JSON.stringify({id,first_name:'Тест + &=',username:'tester'});
+  const authDate=String(Math.floor(Date.now()/1000)-age);
+  const query='query/one+two';
+  const data=`${botId}:WebAppData\nauth_date=${authDate}\nquery_id=${query}\nuser=${user}`;
+  const signature=sign(null,Buffer.from(data),telegramTestSigningKey).toString('base64url')+(padded?'==':'');
+  return new URLSearchParams({user,signature,query_id:query,auth_date:authDate,hash:'0'.repeat(64)});
+}
+function storefrontData(id) {
+  const params=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)),user:JSON.stringify({id})});
   const text=[...params].sort(([a],[b])=>a.localeCompare(b)).map(([key,value])=>key+'='+value).join('\n');
-  const secret=createHmac('sha256','WebAppData').update(token).digest();
+  const secret=createHmac('sha256','WebAppData').update(storefrontToken).digest();
   params.set('hash',createHmac('sha256',secret).update(text).digest('hex'));
   return params.toString();
 }
@@ -49,7 +59,7 @@ function signedData(token,id,age=0) {
 test('reports require signed data from the dedicated bot and grant no admin session', async () => {
   const directory=mkdtempSync(join(tmpdir(),'shop-telegram-report-'));
   const {server,db}=createApp({dbPath:join(directory,'shop.db'),botToken:storefrontToken,
-    adminBotToken:reportToken,adminTelegramIds:'42, 83'});
+    adminBotId,adminVerificationKey,adminTelegramIds:'42, 83'});
   try {
     insertTestFixtures(db);
     db.prepare('UPDATE products SET flavors=?,flavor_details=? WHERE id=2').run(
@@ -58,11 +68,17 @@ test('reports require signed data from the dedicated bot and grant no admin sess
     );
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const base='http://127.0.0.1:'+server.address().port;
-    const valid=signedData(reportToken,42);
+    const valid=adminData(42).toString();
     const access=body=>fetch(base+'/api/admin-miniapp/report',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
     });
-    for(const init_data of ['',signedData(storefrontToken,42),signedData(reportToken,43),signedData(reportToken,42,90000)]){
+    const tampered=adminData(42);
+    tampered.set('user',JSON.stringify({id:83}));
+    const duplicate=adminData(42);
+    duplicate.append('user',JSON.stringify({id:83}));
+    for(const init_data of ['',storefrontData(42),adminData(42,{botId:storefrontBotId}).toString(),
+      adminData(43).toString(),adminData(42,{age:90000}).toString(),adminData(42,{age:-120}).toString(),
+      tampered.toString(),duplicate.toString()]){
       assert.equal((await access({init_data})).status,403);
     }
     assert.equal((await access({init_data:valid,date:'2026-02-30'})).status,400);
@@ -74,7 +90,7 @@ test('reports require signed data from the dedicated bot and grant no admin sess
     assert.deepEqual(data.products.find(product=>product.id===2).flavor_options.map(option=>option.stock),[5,9]);
     assert.ok(data.journal.length>0);
     assert.ok(data.journal.every(entry=>!('customer_name' in entry)&&!('address' in entry)));
-    const period=await (await access({init_data:valid,period:'year',includeLists:false})).json();
+    const period=await (await access({init_data:adminData(42,{padded:true}).toString(),period:'year',includeLists:false})).json();
     assert.deepEqual(Object.keys(period),['report']);
     assert.equal(period.report.labels.length,12);
     assert.equal((await fetch(base+'/api/bootstrap')).status,401);
@@ -91,9 +107,10 @@ test('reports require signed data from the dedicated bot and grant no admin sess
 test('operators manage reserved orders and post variant stock documents once', async () => {
   const directory=mkdtempSync(join(tmpdir(),'shop-telegram-ops-'));
   const messages=[];
-  const orderBotToken='test:order-notifications';
+  const orderBotId='1010000003';
+  const orderBotToken=orderBotId+':test-notifications';
   const {server,db,notifier}=createApp({dbPath:join(directory,'shop.db'),botToken:storefrontToken,orderBotToken,orderChatId:'76',
-    adminBotToken:reportToken,adminTelegramIds:'42',adminOperatorIds:'83',
+    adminBotId,adminVerificationKey,adminTelegramIds:'42',adminOperatorIds:'83',
     telegramFetch:async (url,options)=>{
       messages.push({url,body:JSON.parse(options.body)});
       return new Response(JSON.stringify({ok:true,result:{message_id:1}}));
@@ -107,11 +124,11 @@ test('operators manage reserved orders and post variant stock documents once', a
       assert.equal(response.status,expected,JSON.stringify(data));
       return data;
     }
-    const read=signedData(reportToken,42),ops=signedData(reportToken,83);
+    const read=adminData(42).toString(),ops=adminData(83).toString();
     const run=(action,payload,expected=200,init_data=ops)=>send('admin-miniapp/action',{action,payload,init_data},expected);
     const stock=id=>db.prepare('SELECT stock FROM products WHERE id=?').get(id).stock;
     await send('admin-miniapp/orders',{init_data:read},403);
-    await send('admin-miniapp/orders',{init_data:signedData(orderBotToken,83)},403);
+    await send('admin-miniapp/orders',{init_data:adminData(83,{botId:orderBotId}).toString()},403);
     await run('supplier',{name:'Недоступно',request_key:'denied'},403,read);
     const supplier={name:'Маяк',contact:'Отдел поставок',request_key:'supplier-1'};
     const {id:supplierId}=await run('supplier',supplier);
@@ -145,7 +162,7 @@ test('operators manage reserved orders and post variant stock documents once', a
     assert.equal(stock(id),6);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM transactions').get().count,2);
 
-    const checkout={init_data:signedData(storefrontToken,21),request_key:'telegram-admin-test-order',delivery_method:'metro',
+    const checkout={init_data:storefrontData(21),request_key:'telegram-admin-test-order',delivery_method:'metro',
       delivery_location:'Гагаринская',items:[{product_id:id,flavor:'Синий',quantity:1,price:550}]};
     const {order}=await send('storefront/orders',checkout,201);
     assert.equal(stock(id),5);

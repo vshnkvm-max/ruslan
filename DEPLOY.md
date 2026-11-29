@@ -334,17 +334,32 @@ systemctl start gas-shop
 
 ## Админка через отдельный Telegram Mini App
 
-Создайте отдельного бота в @BotFather. Через `/setmenubutton` задайте кнопку «Админка» с HTTPS-адресом панели и путём `/admin-miniapp`. Mini App работает с той же базой, что и веб-панель.
+1. Выберите отдельного бота в @BotFather. Через `/setmenubutton` задайте кнопку «Админка» с HTTPS-адресом панели и путём `/admin-miniapp`. Mini App работает с той же базой, что и веб-панель.
 
-Добавьте параметры в `/etc/gas-shop.env` и перезапустите службу командой `systemctl restart gas-shop`.
+2. Откройте `nano /etc/gas-shop.env` на сервере и добавьте параметры со своими значениями.
 
-```dotenv
-ADMIN_REPORT_BOT_TOKEN=ТОКЕН_ОТДЕЛЬНОГО_БОТА
-ADMIN_REPORT_OPERATOR_IDS=123456789
-```
+   ```dotenv
+   ADMIN_REPORT_BOT_ID=1234567890
+   ADMIN_REPORT_OPERATOR_IDS=123456789
+   ```
 
-В `ADMIN_REPORT_OPERATOR_IDS` укажите числовые Telegram ID сотрудников с доступом к заказам и созданию документов. Операторы также видят аналитику, товары и журнал. В необязательной переменной `ADMIN_REPORT_TELEGRAM_IDS` укажите ID сотрудников с доступом только к просмотру отчётов. Несколько ID разделяйте запятыми.
+   `ADMIN_REPORT_BOT_ID` — числовой ID бота админки. Он указан перед двоеточием в сообщении BotFather с токеном. Перенесите в конфигурацию только цифры до двоеточия. Сервер проверяет подпись входа по публичному ключу Telegram. Если в файле есть старая строка `ADMIN_REPORT_BOT_TOKEN`, удалите её. [Документация Telegram](https://core.telegram.org/bots/webapps#validating-data-for-third-party-use)
 
-Сервер использует `ADMIN_REPORT_BOT_TOKEN` для проверки подписи данных входа в Mini App. Уведомления в чатах настраиваются отдельно через бота заказов и `ORDER_BOT_TOKEN`.
+   В `ADMIN_REPORT_OPERATOR_IDS` укажите личные Telegram ID операторов, через запятую для нескольких аккаунтов. Для доступа только к просмотру отчётов есть необязательная переменная `ADMIN_REPORT_TELEGRAM_IDS`.
 
-Откройте кнопку «Админка» в Telegram с аккаунта оператора. В Mini App должны открываться пять вкладок, включая «Заказы» и «+». Отчёты группируются по календарному времени Москвы. Неделя начинается в понедельник.
+3. Обновите код и перезапустите службу.
+
+   ```bash
+   cd /opt/gas-shop &&
+   umask 022 &&
+   git fetch origin codex/reviews-from-live &&
+   git merge --ff-only FETCH_HEAD &&
+   npm ci --omit=dev &&
+   npm run check &&
+   systemctl restart gas-shop &&
+   curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/api/health
+   ```
+
+   Если Git сообщает о расхождении веток, выполните `git status -sb` и проверьте состояние рабочей копии перед перезапуском.
+
+4. Откройте кнопку «Админка» в Telegram с аккаунта оператора. Должны появиться пять вкладок, включая «Заказы» и «+». Отчёты группируются по календарному времени Москвы. Неделя начинается в понедельник.

@@ -58,12 +58,13 @@ function imageValue(value, allowLegacy=false) {
 }
 
 export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend,
-  adminBotToken=process.env.ADMIN_REPORT_BOT_TOKEN||'',adminTelegramIds=process.env.ADMIN_REPORT_TELEGRAM_IDS||'',
-  adminOperatorIds=process.env.ADMIN_REPORT_OPERATOR_IDS||''}={}) {
+  adminBotId=process.env.ADMIN_REPORT_BOT_ID||'',adminTelegramIds=process.env.ADMIN_REPORT_TELEGRAM_IDS||'',
+  adminOperatorIds=process.env.ADMIN_REPORT_OPERATOR_IDS||'',adminVerificationKey}={}) {
   const db=openDatabase(dbPath);
   const productImages=createProductImages(db,imageValue,fail);
   const documents=createInventoryDocuments(db,{fail,str,num,bool,token});
-  const adminToken=adminBotToken!==botToken&&adminBotToken!==orderBotToken?adminBotToken:'';
+  const adminId=String(adminBotId).trim();
+  const otherBotIds=[botToken,orderBotToken].map(value=>value.split(':',1)[0]);
   const operators=parseTelegramIds(adminOperatorIds);
   const serveStatic=createStaticAssets(root);
   const getSettings=key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key).value);
@@ -93,7 +94,8 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     } catch(error){db.exec('ROLLBACK');throw error;}
   }
   const adminMiniapp=createAdminMiniapp(db,{
-    token:adminToken,readers:parseTelegramIds(adminTelegramIds),operators,fail,str,num,documents,storefrontOrders,createProduct
+    botId:otherBotIds.includes(adminId)?'':adminId,verificationKey:adminVerificationKey,
+    readers:parseTelegramIds(adminTelegramIds),operators,fail,str,num,documents,storefrontOrders,createProduct
   });
   const adminMiniappEndpoints={
     report:[adminMiniapp.read,24000],orders:[adminMiniapp.orders,24000],
