@@ -51,6 +51,9 @@
   </div>
   <dialog class="admin-sheet" id="document-sheet" aria-labelledby="sheet-title">
     <header class="sheet-header">
+      <button type="button" class="picker-back" data-show-document aria-label="Вернуться в документ">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12H5m0 0 6 6m-6-6 6-6"/></svg>
+      </button>
       <h2 id="sheet-title"></h2>
       <button type="button" id="close-document" aria-label="Закрыть">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
@@ -58,6 +61,15 @@
     </header>
     <div id="sheet-content"></div>
     <p class="sheet-error" id="sheet-error" role="alert" hidden></p>
+  </dialog>
+  <dialog class="admin-sheet entry-sheet" id="quantity-sheet" aria-labelledby="entry-title">
+    <header class="sheet-header">
+      <h2 id="entry-title"></h2>
+      <button type="button" id="entry-close" aria-label="Закрыть ввод">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+      </button>
+    </header>
+    <div id="entry-content"></div>
   </dialog>
 </body>
 </html>

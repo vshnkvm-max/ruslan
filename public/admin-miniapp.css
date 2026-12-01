@@ -480,9 +480,9 @@ body:has(.admin-sheet[open]) { overflow: hidden; }
 .sheet-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; }
 .sheet-form .admin-primary, .sheet-form .admin-secondary, #sheet-content > .admin-primary { width: 100%; }
 .sheet-error { padding: 10px; border: 1px solid #59404b; border-radius: 10px; background: #382730; color: var(--danger); font-size: 14px; }
-.document-picker, .document-selection { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
+.document-selection { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
 .document-selection h3 { margin: 1px 0 9px; font-size: 15px; }
-.pick-items { max-height: 188px; overflow: auto; margin-top: 6px; scrollbar-width: thin; }
+.pick-items { overflow: auto; scrollbar-width: thin; }
 .pick-items button {
   display: flex;
   align-items: center;
@@ -541,3 +541,143 @@ body:has(.admin-sheet[open]) { overflow: hidden; }
   .admin-sheet::backdrop { animation: none; }
   details::details-content { transition-duration: 0s !important; }
 }
+
+.document-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+.document-tabs button { min-height: 44px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-weight: 650; }
+.document-tabs [aria-pressed=true] { border-bottom-color: var(--accent); color: var(--accent); }
+.document-pane { display: grid; gap: 12px; }
+.document-selection-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.document-selection-heading h3 { margin: 0; }
+.document-selection-heading button { padding-inline: 9px; font-size: 13px; }
+.document-line-heading .document-edit-line {
+  flex: 1;
+  width: auto;
+  min-height: 40px;
+  height: auto;
+  padding: 5px 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  background: none;
+  border: 0;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.document-edit-line .admin-icon { width: 15px; color: var(--accent); }
+.payment-breakdown { margin: 0; }
+.payment-breakdown > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding: 12px 0; }
+.payment-breakdown dt { color: var(--muted); }
+.payment-breakdown dd { margin: 0; font-weight: 700; white-space: nowrap; }
+
+.picker-sheet[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr);
+  height: min(87dvh, 820px);
+  overflow: hidden;
+}
+.picker-sheet .sheet-header { margin-bottom: 8px; }
+.sheet-header .picker-back { display: none; }
+.picker-sheet .picker-back { display: grid; }
+.picker-sheet .sheet-header h2 { flex: 1; }
+.picker-sheet #sheet-content { min-height: 0; }
+.picker-sheet #sheet-error { position: absolute; inset: auto 14px calc(66px + var(--safe-bottom)); z-index: 1; }
+.document-picker {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+  gap: 9px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.picker-filters { display: grid; gap: 6px; grid-template-columns: minmax(0,1fr) auto; align-items: center; }
+.picker-search { position: relative; min-width: 0; }
+.picker-search .admin-icon { position: absolute; top: 13px; left: 10px; width: 17px; color: var(--muted); pointer-events: none; }
+.picker-filters :is(input,select), .entry-variant select {
+  min-height: 44px;
+  max-width: 100%;
+  width: 100%;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  padding: 7px 8px;
+  color: inherit;
+  background: var(--field);
+  font-size: 16px;
+}
+.picker-search input { padding-left: 32px; }
+.picker-category select { max-width: min(38vw,155px); text-overflow: ellipsis; }
+.pick-items {
+  min-height: 0;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--field);
+  overscroll-behavior: contain;
+}
+.pick-items .picker-row { justify-content: flex-start; min-height: 60px; padding: 7px 4px; }
+.picker-product { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.picker-product strong { font-size: 14px; }
+.picker-row .pick-icon { min-width: 36px; width: auto; flex-basis: auto; padding: 0 7px; }
+.picker-row .picked { border: 1px solid #576c9c; font-size: 14px; font-weight: 700; }
+.picker-row.selected .picker-product strong { color: #d3ddff; }
+.picker-footer { display: grid; gap: 6px; padding-top: 2px; }
+#picker-total { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+#picker-total:empty { display: none; }
+
+.entry-sheet { padding-inline: 16px; }
+.entry-sheet .sheet-header h2 { overflow-wrap: anywhere; }
+.entry-sheet::backdrop { background: #070a0ea8; }
+#entry-content { display: grid; gap: 10px; }
+.entry-variant { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+.entry-fields { position: relative; display: grid; gap: 7px; }
+.entry-field {
+  min-height: 54px;
+  padding: 8px 55px 8px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--muted);
+  text-align: left;
+}
+.entry-field strong { color: #edf2ff; font-size: clamp(17px,5.5vw,25px); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.entry-field[aria-pressed=true] { border-color: var(--accent); background: var(--accent-surface); color: #dae3ff; }
+.entry-delete {
+  position: absolute;
+  right: 7px;
+  bottom: 5px;
+  width: 42px;
+  height: 44px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--raised);
+  color: #d9e4ff;
+  font-size: 20px;
+}
+.entry-fields:has([data-entry-field=price][aria-pressed=true]) .entry-delete { top: 5px; bottom: auto; }
+.entry-error { margin: 0; }
+.entry-keys { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; }
+.entry-keys button {
+  min-height: clamp(43px,8dvh,58px);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--raised);
+  color: #f0f3ff;
+  font-size: 23px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.entry-keys .entry-operator { background: var(--accent-surface); color: var(--accent); }
+.entry-keys [data-key="0"] { grid-column: span 2; }
+.entry-keys .entry-commit { grid-column: span 2; color: #14213e; background: var(--blue); font-size: 16px; }
+.entry-commit span { margin-left: 5px; }
