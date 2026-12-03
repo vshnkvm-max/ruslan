@@ -12,11 +12,10 @@ export function catalogRoute(hash) {
   return {category:params.get('category'),id:Number.isSafeInteger(id)&&id>0?id:0,table:params.get('view')==='table'};
 }
 
-export function catalogHref({category=null,id=0,table=false}={}) {
+export function catalogHref({category=null,id=0}={}) {
   const params=new URLSearchParams();
   if(category!==null)params.set('category',category);
   if(id)params.set('item',id);
-  if(table)params.set('view','table');
   return '#products'+(params.size?'?'+params:'');
 }
 
@@ -119,10 +118,7 @@ export function renderCatalog(data,route,view,helpers) {
   }
   return `<section class="tg-catalog">
     ${route.category!==null?`<a class="tg-catalog-back" href="#products">${icon('back')}Категории</a>`:''}
-    <div class="tg-catalog-top tg-catalog-heading">
-      <h1 tabindex="-1">${route.category===null?'Товары':e(categoryName(route.category))}</h1>
-      <a class="tg-catalog-table" href="${e(catalogHref({table:true}))}">${icon('grid')}Таблица</a>
-    </div>
+    <h1 tabindex="-1">${route.category===null?'Товары':e(categoryName(route.category))}</h1>
     <div class="tg-catalog-search">${icon('search')}<input type="search" id="tg-catalog-search" value="${e(view.search)}" placeholder="Название или артикул" aria-label="Поиск товаров"></div>
     <div id="tg-catalog-results">${renderCatalogResults(data,route,view.search,helpers)}</div>
   </section>`;

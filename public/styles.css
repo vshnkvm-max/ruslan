@@ -595,10 +595,9 @@ button[data-action="order-detail"]:is(.text-button, .customer-order) { color: #0
   .tg-admin-nav > a[aria-current=page] { background: var(--tg-catalog-blue-bg); color: var(--tg-catalog-blue); }
 
   .tg-catalog, .tg-product, .tg-catalog-return { width: 100%; max-width: 580px; margin-inline: auto; }
-  .tg-catalog h1 { margin: 4px 0; min-width: 0; font-size: clamp(25px, 7.5vw, 34px); letter-spacing: -.035em; overflow-wrap: anywhere; }
+  .tg-catalog h1 { margin: 4px 0 12px; min-width: 0; font-size: clamp(25px, 7.5vw, 34px); letter-spacing: -.035em; overflow-wrap: anywhere; }
   .tg-catalog-top { display: flex; justify-content: space-between; gap: 10px; align-items: center; min-height: 44px; }
-  .tg-catalog-heading { margin-bottom: 10px; }
-  .tg-catalog-back, .tg-catalog-table {
+  .tg-catalog-back {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -609,8 +608,7 @@ button[data-action="order-detail"]:is(.text-button, .customer-order) { color: #0
     font-weight: 650;
     text-decoration: none;
   }
-  .tg-catalog-table { margin-left: auto; }
-  .tg-catalog-back .icon, .tg-catalog-table .icon { width: 17px; height: 17px; }
+  .tg-catalog-back .icon { width: 17px; height: 17px; }
   .tg-catalog-search {
     position: relative;
     margin-bottom: 13px;
