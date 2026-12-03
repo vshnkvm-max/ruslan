@@ -8,6 +8,74 @@ const dateTime=value=>new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-di
 const customerBadge=c=>`<span class="badge ${c.banned?'cancelled':c.status==='pending'?'pending':'published'}">${c.banned?'Заблокирован':c.status==='pending'?'В ожидании':'Активный'}</span>`;
 const date = value => new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'short',year:'numeric'}).format(new Date(value));
 const formatMeetingDate = value => value ? value.split('-').reverse().join('.') : '—';
+const embeddedAdmin=/^\/admin-miniapp\/?$/.test(location.pathname);
+const sessionKey='admin-miniapp-session';
+let embeddedSession='';
+function setEmbeddedSession(value) {
+ embeddedSession=value;
+ try {
+  if(value)sessionStorage.setItem(sessionKey,value);
+  else sessionStorage.removeItem(sessionKey);
+ }catch { /* The in-memory session works when WebView storage is disabled. */ }
+}
+if(embeddedAdmin){
+ document.body.classList.add('embedded-admin');
+ try {embeddedSession=sessionStorage.getItem(sessionKey)||'';}catch { /* Sign in once the panel opens. */ }
+ const telegramScript=document.createElement('script');
+ telegramScript.src='https://telegram.org/js/telegram-web-app.js';
+ telegramScript.addEventListener('load',()=>{
+  const telegram=window.Telegram?.WebApp;
+  telegram?.ready?.();
+  telegram?.expand?.();
+ });
+ document.head.append(telegramScript);
+}
+const adminMediaSource=value=>`${embeddedAdmin&&/^\/api\/(images|banner-images|review-media)\//.test(value)?'data-admin-src':'src'}="${e(value)}"`;
+
+function watchEmbeddedMedia() {
+ const selector='img[data-admin-src],video[data-admin-src]';
+ const media=new Map();
+ async function load(element) {
+  const entry=media.get(element);
+  if(!entry||!element.isConnected||!embeddedSession)return;
+  try {
+   const response=await fetch(element.dataset.adminSrc,{
+    credentials:'omit',headers:{Authorization:'Bearer '+embeddedSession},signal:entry.request.signal,redirect:'error'
+   });
+   if(!response.ok)return;
+   const blob=await response.blob();
+   if(!element.isConnected||entry.request.signal.aborted)return;
+   entry.url=URL.createObjectURL(blob);
+   element.src=entry.url;
+  }catch { /* The element stays in place if its media is unavailable. */ }
+ }
+ const visible=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+  for(const entry of entries){
+   if(!entry.isIntersecting)continue;
+   visible.unobserve(entry.target);
+   void load(entry.target);
+  }
+ },{rootMargin:'120px'}):null;
+ const roots=[$('#app'),$('#overlay-root')];
+ const changes=new MutationObserver(()=>{
+  for(const [element,entry] of media){
+   if(element.isConnected)continue;
+   visible?.unobserve(element);
+   entry.request.abort();
+   if(entry.url)URL.revokeObjectURL(entry.url);
+   media.delete(element);
+  }
+  for(const root of roots)for(const element of root.querySelectorAll(selector)){
+   if(media.has(element))continue;
+   media.set(element,{request:new AbortController()});
+   if(visible)visible.observe(element);
+   else void load(element);
+  }
+ });
+ for(const root of roots)changes.observe(root,{childList:true,subtree:true});
+}
+if(embeddedAdmin)watchEmbeddedMedia();
+
 const paths={
  grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  box:'m3 7 9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5',
@@ -32,7 +100,7 @@ const paths={
 };
 const icon=(name,cls='')=>`<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.box}"/></svg>`;
 function artwork(value,large=false) {
- if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(value||'')||/^\/api\/images\/[a-f0-9-]{36}$/.test(value||''))return `<img class="product-photo ${large?'large':''}" src="${e(value)}" alt="Фото товара" loading="lazy" decoding="async">`;
+ if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(value||'')||/^\/api\/images\/[a-f0-9-]{36}$/.test(value||''))return `<img class="product-photo ${large?'large':''}" ${adminMediaSource(value)} alt="Фото товара" loading="lazy" decoding="async">`;
  return `<span class="photo-placeholder" aria-label="Нет фотографии">${icon('box')}</span>`;
 }
 async function readPhoto(file,compact=false) {
@@ -68,7 +136,7 @@ let state={user:null,data:null,page:'products',query:'',filter:'all',category:'a
 let previousFocus=null;
 let lastRenderedPage=null;
 let requestedFilter=null;
-const supportsOrderPush = window.isSecureContext && 'serviceWorker' in navigator &&
+const supportsOrderPush = !embeddedAdmin && window.isSecureContext && 'serviceWorker' in navigator &&
  'PushManager' in window && 'Notification' in window;
 let orderPushSetup, orderPushDevice, orderPushOwner, orderPushSaving, orderPushPrompted;
 
@@ -103,11 +171,27 @@ async function enableOrderPush(userGesture=false) {
 
 async function api(path,options={}) {
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+ const session=embeddedSession;
+ const login=embeddedAdmin&&path==='/auth/login';
+ const route=login?'/admin-miniapp/login':path;
  try {
-  const res=await fetch('/api'+path,{...options,signal:controller.signal,headers:{'Content-Type':'application/json',...(state.user?{'X-CSRF-Token':state.user.csrf}:{}),...options.headers},body:options.body?JSON.stringify(options.body):undefined});
+  const res=await fetch('/api'+route,{...options,...(embeddedAdmin?{credentials:'omit'}:{}),signal:controller.signal,
+   headers:{'Content-Type':'application/json',...(!login&&session?{Authorization:'Bearer '+session}:{}),...(state.user?{'X-CSRF-Token':state.user.csrf}:{}),...options.headers},
+   body:options.body?JSON.stringify(options.body):undefined});
   const text=await res.text();let data;
   try {data=JSON.parse(text);}catch {throw new Error(`Сервер вернул ошибку HTTP ${res.status}. Повторите запрос.`);}
-  if(!res.ok) {if(res.status===401&&state.user){state.user=null;closeModal();renderLogin();}const error=new Error(data.error||`Ошибка HTTP ${res.status}`);error.status=res.status;throw error;}return data;
+  if(!res.ok) {
+   if(res.status===401&&!login&&session===embeddedSession){
+    if(embeddedAdmin)setEmbeddedSession('');
+    if(state.user){state.user=null;state.data=null;closeModal();renderLogin();}
+   }
+   const error=new Error(data.error||`Ошибка HTTP ${res.status}`);error.status=res.status;throw error;
+  }
+  if(login){
+   setEmbeddedSession(data.session);
+   return {username:data.username,csrf:data.csrf};
+  }
+  return data;
  } catch(error) {
   if(error.name==='AbortError')throw new Error('Ответ сервера не получен за 20 секунд. Проверьте соединение и повторите сохранение.');
   if(error instanceof TypeError)throw new Error('Нет соединения с сервером. Проверьте интернет и повторите запрос.');
@@ -201,7 +285,7 @@ function renderFinance(){
  return pageHeading('Операции')+`<section class="panel"><div class="panel-tabs-row">${tabs([['all','Все операции',all.length],['purchase','Закупки'],['sale','Продажи'],['writeoff','Списания'],['other','Прочее']])}${button('export','Экспорт','download','ghost')}</div><div class="toolbar">${search('Номер документа, поставщик или клиент…')}</div><div class="table-scroll"><table class="operations-table mobile-records"><thead><tr><th>Дата</th><th>Документ</th><th>Тип</th><th>Поставщик / клиент</th><th>Статус</th><th class="align-right">Сумма</th><th>Действия</th></tr></thead><tbody>${pag.rows.map(row=>`<tr data-operation="${e(row.key)}"><td data-label="Дата">${dateTime(row.created_at)}</td><td data-label="Документ"><button class="text-button dark" data-action="${row.action}" data-id="${row.id}">${e(row.description)}</button></td><td data-label="Тип">${e(row.label)}</td><td data-label="Поставщик / клиент">${e(row.party)}</td><td data-label="Статус">${e(row.status)}</td><td class="align-right" data-label="Сумма"><strong>${money(row.amount)}</strong></td><td class="row-actions"><button class="icon-button" data-action="edit-operation" data-kind="${row.source}" data-id="${row.id}" aria-label="Изменить ${e(row.description)}">${icon('edit')}</button><button class="icon-button danger" data-action="delete-operation" data-kind="${row.source}" data-id="${row.id}" aria-label="Удалить ${e(row.description)}">${icon('trash')}</button></td></tr>`).join('')}</tbody></table>${rows.length?'':empty('Операций пока нет','Закупки и продажи появятся здесь после создания документов.')}</div>${pag.footer}</section>`;
 }
 function operationModal(id){const t=state.data.transactions.find(row=>row.id==='t'+id);if(!t)return;openModal(t.description,'Запись операции',`<div class="detail-section"><p>${dateTime(t.created_at)}</p><p>${e(t.category)}</p><p>${t.type==='income'?'Поступление':'Расход'}: <strong>${money(t.amount)}</strong></p></div><div class="modal-footer"><button class="button primary" data-action="close-modal">Закрыть</button></div>`);}
-function adminReviewMedia(review){return review.media?.length?`<div class="admin-review-media">${review.media.map(file=>file.type==='video'?`<video src="${e(file.url)}" controls playsinline preload="none"></video>`:`<img src="${e(file.url)}" alt="Фото к отзыву" loading="lazy">`).join('')}</div>`:'';}
+function adminReviewMedia(review){return review.media?.length?`<div class="admin-review-media">${review.media.map(file=>file.type==='video'?`<video ${adminMediaSource(file.url)} controls playsinline preload="none"></video>`:`<img ${adminMediaSource(file.url)} alt="Фото к отзыву" loading="lazy">`).join('')}</div>`:'';}
 function renderReviews(){
  const all=state.data.reviews;const rows=filtered(all,['customer_name','product_name','text']).filter(r=>state.filter==='all'||r.status===state.filter);
  return pageHeading('Отзывы')+`<section class="panel"><div class="panel-tabs-row">${tabs([['all','Все отзывы',all.length],['pending','На модерации',all.filter(r=>r.status==='pending').length],['published','Опубликованные'],['hidden','Скрытые']])}</div><div class="toolbar">${search('Клиент, товар или текст отзыва…')}</div><div class="reviews-list">${rows.length?rows.map(r=>`<article class="review"><div class="review-top"><div class="person-cell"><span class="avatar color-${r.customer_id%4}">${e(r.customer_name.split(' ').map(n=>n[0]).join(''))}</span><div><strong>${e(r.customer_name)}</strong><small>${date(r.created_at)}</small></div></div>${badge(r.status)}</div><div class="stars" aria-label="${r.rating} из 5">${'★'.repeat(r.rating)}<span>${'★'.repeat(5-r.rating)}</span></div><p>${e(r.text)}</p>${adminReviewMedia(r)}<div class="review-bottom"><span>${icon('box')}${e(r.product_name)}</span><div>${r.status!=='published'?button('review-publish','Опубликовать','check','secondary',`data-id="${r.id}"`):''}${r.status!=='hidden'?button('review-hide','Скрыть','eye','ghost',`data-id="${r.id}"`):''}${button('review-delete','Удалить','trash','danger',`data-id="${r.id}"`)}</div></div></article>`).join(''):all.length?empty():empty('Отзывов пока нет','')}</div></section>`;
@@ -212,7 +296,7 @@ function renderReferrals(){
 }
 function renderContent(){
  const d=state.data;const s=d.shop;
- return pageHeading('Редактирование')+`<div class="content-tabs"><button data-action="content-tab" data-value="info" class="${state.contentTab==='info'?'active':''}">Информация о магазине</button><button data-action="content-tab" data-value="banners" class="${state.contentTab==='banners'?'active':''}">Баннеры <span>${d.banners.length}</span></button></div>${state.contentTab==='info'?`<div class="content-form-layout"><section class="panel settings-panel"><div class="section-heading"><h2>Основная информация</h2>${icon('edit')}</div><form id="shop-form"><div class="form-grid"><label>Телефон<input name="phone" value="${e(s.phone)}" maxlength="200"></label><label>Бот для ссылок на товары<input name="botUsername" maxlength="32" value="${e(s.botUsername||'gas_shop_vape_bot')}" placeholder="gas_shop_vape_bot"></label><label>Telegram ID менеджера<input name="managerTelegramId" inputmode="numeric" pattern="[1-9][0-9]{0,15}" maxlength="16" value="${e(s.managerTelegramId)}"></label></div><div class="form-error" role="alert"></div><button type="submit" class="button primary">${icon('check')}Сохранить изменения</button></form></section></div>`:`<div class="banner-toolbar"><span class="muted">Баннеры на главной странице магазина</span>${button('add-banner','Добавить баннер')}</div><div class="banner-grid">${d.banners.length?d.banners.map(b=>`<article class="panel banner-card"><div class="banner-visual ${b.image?'has-image':''}" style="--banner-color:${e(b.color)}">${b.image?`<img class="banner-cover" src="${e(b.image)}" alt="${e(b.title)}">`:''}<span class="banner-brand">${e(s.name)}</span><h2>${e(b.title)}</h2><p>${e(b.subtitle)}</p><span class="banner-circle"></span><span class="banner-arrow">${icon('arrow')}</span></div><div class="banner-card-bottom"><span class="badge ${b.active?'published':'hidden'}"><i></i>${b.active?'Активен':'Скрыт'}</span><div><button class="icon-button" data-action="edit-banner" data-id="${b.id}" aria-label="Редактировать баннер">${icon('edit')}</button><button class="icon-button danger" data-action="delete-banner" data-id="${b.id}" aria-label="Удалить баннер">${icon('trash')}</button></div></div></article>`).join(''):`<div class="panel banner-empty">${empty('Баннеров пока нет','Создайте первый баннер для главной страницы магазина.',button('add-banner','Добавить первый баннер'))}</div>`}</div>`}`;
+ return pageHeading('Редактирование')+`<div class="content-tabs"><button data-action="content-tab" data-value="info" class="${state.contentTab==='info'?'active':''}">Информация о магазине</button><button data-action="content-tab" data-value="banners" class="${state.contentTab==='banners'?'active':''}">Баннеры <span>${d.banners.length}</span></button></div>${state.contentTab==='info'?`<div class="content-form-layout"><section class="panel settings-panel"><div class="section-heading"><h2>Основная информация</h2>${icon('edit')}</div><form id="shop-form"><div class="form-grid"><label>Телефон<input name="phone" value="${e(s.phone)}" maxlength="200"></label><label>Бот для ссылок на товары<input name="botUsername" maxlength="32" value="${e(s.botUsername||'gas_shop_vape_bot')}" placeholder="gas_shop_vape_bot"></label><label>Telegram ID менеджера<input name="managerTelegramId" inputmode="numeric" pattern="[1-9][0-9]{0,15}" maxlength="16" value="${e(s.managerTelegramId)}"></label></div><div class="form-error" role="alert"></div><button type="submit" class="button primary">${icon('check')}Сохранить изменения</button></form></section></div>`:`<div class="banner-toolbar"><span class="muted">Баннеры на главной странице магазина</span>${button('add-banner','Добавить баннер')}</div><div class="banner-grid">${d.banners.length?d.banners.map(b=>`<article class="panel banner-card"><div class="banner-visual ${b.image?'has-image':''}" style="--banner-color:${e(b.color)}">${b.image?`<img class="banner-cover" ${adminMediaSource(b.image)} alt="${e(b.title)}">`:''}<span class="banner-brand">${e(s.name)}</span><h2>${e(b.title)}</h2><p>${e(b.subtitle)}</p><span class="banner-circle"></span><span class="banner-arrow">${icon('arrow')}</span></div><div class="banner-card-bottom"><span class="badge ${b.active?'published':'hidden'}"><i></i>${b.active?'Активен':'Скрыт'}</span><div><button class="icon-button" data-action="edit-banner" data-id="${b.id}" aria-label="Редактировать баннер">${icon('edit')}</button><button class="icon-button danger" data-action="delete-banner" data-id="${b.id}" aria-label="Удалить баннер">${icon('trash')}</button></div></div></article>`).join(''):`<div class="panel banner-empty">${empty('Баннеров пока нет','Создайте первый баннер для главной страницы магазина.',button('add-banner','Добавить первый баннер'))}</div>`}</div>`}`;
 }
 function openModal(title,subtitle,content,wide=false){
  previousFocus=document.activeElement;
@@ -273,7 +357,7 @@ function deleteRecordsModal(kind,ids){
 }
 function bannerModal(id){
  const b=state.data.banners.find(b=>b.id===id)||{image:'',title:'',subtitle:'',color:'#d9edca',link:'',description:'',active:1};
- openModal(id?'Редактировать баннер':'Новый баннер','',`<form id="banner-form" data-id="${id||''}"><div class="photo-editor banner-photo-editor"><div id="banner-photo-preview">${b.image?`<img src="${e(b.image)}" alt="Изображение баннера">`:artwork('')}</div><input type="hidden" name="image" value="${e(b.image||'')}"><label>Изображение баннера<input id="banner-photo-file" aria-label="Изображение баннера" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG или WebP до 10 МБ. Рекомендуемый размер 1200 × 675 пикселей (16:9). На витрине края подгоняются под общий размер, полное изображение открывается по нажатию.</small></label><button type="button" class="button secondary" data-action="remove-banner-photo">Убрать изображение</button><p id="photo-error" class="form-error" role="alert"></p></div><label>Заголовок<input name="title" value="${e(b.title)}" required maxlength="120"></label><label>Подзаголовок<input name="subtitle" value="${e(b.subtitle)}" maxlength="240"></label><div class="form-grid"><label>Цвет фона<input name="color" type="color" value="${e(b.color)}"></label></div><label>Подробное описание акции<textarea name="description" aria-label="Подробное описание акции" rows="7" maxlength="10000">${e(b.description||'')}</textarea><small>Откроется вместе с баннером при нажатии в приложении.</small></label><label class="switch-row"><span><strong>Показывать баннер</strong><small>Включить на витрине магазина</small></span><input class="switch" type="checkbox" name="active" ${b.active?'checked':''}></label>${formActions()}</form>`);
+ openModal(id?'Редактировать баннер':'Новый баннер','',`<form id="banner-form" data-id="${id||''}"><div class="photo-editor banner-photo-editor"><div id="banner-photo-preview">${b.image?`<img ${adminMediaSource(b.image)} alt="Изображение баннера">`:artwork('')}</div><input type="hidden" name="image" value="${e(b.image||'')}"><label>Изображение баннера<input id="banner-photo-file" aria-label="Изображение баннера" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG или WebP до 10 МБ. Рекомендуемый размер 1200 × 675 пикселей (16:9). На витрине края подгоняются под общий размер, полное изображение открывается по нажатию.</small></label><button type="button" class="button secondary" data-action="remove-banner-photo">Убрать изображение</button><p id="photo-error" class="form-error" role="alert"></p></div><label>Заголовок<input name="title" value="${e(b.title)}" required maxlength="120"></label><label>Подзаголовок<input name="subtitle" value="${e(b.subtitle)}" maxlength="240"></label><div class="form-grid"><label>Цвет фона<input name="color" type="color" value="${e(b.color)}"></label></div><label>Подробное описание акции<textarea name="description" aria-label="Подробное описание акции" rows="7" maxlength="10000">${e(b.description||'')}</textarea><small>Откроется вместе с баннером при нажатии в приложении.</small></label><label class="switch-row"><span><strong>Показывать баннер</strong><small>Включить на витрине магазина</small></span><input class="switch" type="checkbox" name="active" ${b.active?'checked':''}></label>${formActions()}</form>`);
 }
 function orderModal(id){const o=state.data.orders.find(o=>o.id===id);openModal(`Заказ #${String(o.id).padStart(4,'0')}`,`${date(o.created_at)} · ${o.delivery}`,`<div class="order-customer"><span class="avatar color-1">${e(o.customer_name[0])}</span><div><strong>${e(o.customer_name)}</strong>${orderTelegramContact(o)}</div>${badge(o.status)}</div>${o.stock_managed?`<p class="field-hint">Уведомление менеджеру: ${(state.data.orderDelivery||[]).find(n=>n.order_id===id)?.delivered_at?'отправлено':e((state.data.orderDelivery||[]).find(n=>n.order_id===id)?.last_error||state.data.orderNotifications?.error||(state.data.orderNotifications?.configured?'ожидает отправки; при сбое повторяем автоматически':'бот не подключён'))}.</p>`:''}<div class="detail-section"><h3>Состав заказа</h3>${o.items.map(i=>`<div class="order-line"><span>${e(i.name)}<small>${i.quantity} шт. × ${money(i.price)}</small></span><strong>${money(i.quantity*i.price)}</strong></div>`).join('')}${o.balance_spent||o.delivery_fee?`<div class="order-line"><span>Стоимость товаров</span><strong>${money(o.total)}</strong></div>`:''}${o.delivery_fee?`<div class="order-line"><span>Доставка по метро</span><strong>${money(o.delivery_fee)}</strong></div>`:''}${o.balance_spent?`<div class="order-line"><span>Оплата рублями${o.balance_reserved?'':' (возвращены)'}</span><strong>${money(o.balance_spent)}</strong></div>`:''}<div class="order-total"><span>К оплате</span><strong>${money(orderPayable(o))}</strong></div></div><div class="detail-section"><h3>Получение</h3>${o.meeting_date?`<p>Дата встречи: <strong>${e(formatMeetingDate(o.meeting_date))}</strong></p>`:''}<p class="order-destination">${e(o.delivery)}${o.address?` · ${e(o.address)}`:''}</p></div><form id="order-form" data-id="${id}"><label for="order-status">Статус заказа</label><select id="order-status" name="status" aria-label="Статус заказа">${['new','accepted','completed','cancelled'].map(s=>`<option value="${s}" ${o.status===s?'selected':''}>${statusLabels[s]}</option>`).join('')}</select>${formActions()}</form>`);}
 function customerModal(id){const c=state.data.customers.find(c=>c.id===id);const orders=state.data.orders.filter(o=>o.customer_id===id);openModal(c.name,`Клиент с ${date(c.joined)}`,`<div class="customer-summary"><span class="avatar large-avatar color-${id%4}">${e(c.name.split(' ').map(n=>n[0]).join(''))}</span><div><strong>@${e(c.username)}</strong><p>${e(c.phone||'Телефон не указан')}</p></div></div><div class="detail-stats"><div><small>Заказов</small><strong>${c.orders_count}</strong></div><div><small>Покупки</small><strong>${money(c.spent)}</strong></div><div><small>Реферальный код</small><strong>${e(c.referral_code)}</strong></div></div><div class="detail-section"><h3>Рубли на балансе</h3><div class="customer-balance-row"><strong>${money(c.balance??0)}</strong><button class="button secondary" data-action="customer-balance" data-id="${id}">${icon('wallet')}Изменить баланс</button></div></div><div class="detail-section"><h3>История заказов</h3>${orders.length?orders.map(o=>`<button class="customer-order" data-action="order-detail" data-id="${o.id}"><strong>#${String(o.id).padStart(4,'0')}</strong>${badge(o.status)}<span>${money(orderGross(o))}</span>${icon('chevron')}</button>`).join(''):empty('Заказов пока нет','Покупки клиента появятся здесь.')}</div><div class="modal-footer"><button class="button secondary ${c.banned?'':'danger'}" data-action="toggle-customer" data-id="${id}">${icon('lock')}${c.banned?'Разблокировать клиента':'Заблокировать клиента'}</button><button class="button primary" data-action="close-modal">Готово</button></div>`);}
@@ -514,7 +598,7 @@ document.addEventListener('click',async event=>{
   else if(action==='copy'){await navigator.clipboard.writeText(value);toast('Скопировано');}
   else if(action==='notifications'){if(state.page==='orders'){state.filter='new';state.pageNumber=1;renderMain();}else{requestedFilter='new';location.hash='orders';}}
   else if(action==='account')openModal('Ваш аккаунт',state.user.username,`<div class="account-options"><button class="danger" data-action="logout">${icon('logout')}Выйти из аккаунта${icon('chevron')}</button></div>`);
-  else if(action==='logout'){await api('/auth/logout',{method:'POST',body:{}});closeModal();state.user=null;state.data=null;renderLogin();}
+  else if(action==='logout'){await api('/auth/logout',{method:'POST',body:{}});if(embeddedAdmin)setEmbeddedSession('');closeModal();state.user=null;state.data=null;renderLogin();}
   else if(action==='toggle-customer'){el.disabled=true;const c=state.data.customers.find(c=>c.id===id);await mutate(`/customers/${id}`,{banned:!c.banned},'PATCH',c.banned?'Клиент разблокирован':'Клиент заблокирован');closeModal();}
   else if(action==='review-publish'||action==='review-hide'){el.disabled=true;await mutate(`/reviews/${id}`,{status:action==='review-publish'?'published':'hidden'});}
   else if(action==='archive-selected'){el.disabled=true;for(const pid of state.selected){await api(`/products/${pid}`,{method:'PATCH',body:{active:state.filter==='archived'}});}state.selected.clear();await refresh();toast(state.filter==='archived'?'Товары восстановлены':'Товары перенесены в архив');}

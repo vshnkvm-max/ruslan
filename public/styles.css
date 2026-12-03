@@ -543,3 +543,16 @@ button[data-action="order-detail"]:is(.text-button, .customer-order) { color: #0
 .stock-variants li span { white-space: normal; overflow-wrap: anywhere; }
 .stock-variants li strong { white-space: nowrap; }
 .stock-variants p { color: var(--muted); font-size: 11px; white-space: normal; }
+
+@media (max-width: 760px) {
+  .embedded-admin {
+    --telegram-top: max(env(safe-area-inset-top), var(--tg-content-safe-area-inset-top, 0px));
+    --phone-bottom: max(12px, env(safe-area-inset-bottom), var(--tg-content-safe-area-inset-bottom, 0px));
+  }
+  .embedded-admin .topbar {
+    min-height: calc(54px + var(--telegram-top));
+    padding-top: var(--telegram-top);
+  }
+  .embedded-admin .sidebar { padding-top: var(--telegram-top); }
+  .embedded-admin .modal-backdrop { padding-top: max(8px, var(--telegram-top)); }
+}

@@ -50,8 +50,10 @@ async function loginMiniapp(base) {
   assert.equal(response.status,200);
   assert.equal(response.headers.get('set-cookie'),null);
   assert.equal(response.headers.get('cache-control'),'no-store');
-  const {session}=await response.json();
+  const {session,username,csrf}=await response.json();
   assert.match(session,/^[a-f0-9]{64}$/);
+  assert.equal(username,'admin');
+  assert.match(csrf,/^[a-f0-9]{64}$/);
   return session;
 }
 function storefrontData(id) {
@@ -93,11 +95,34 @@ test('Mini App requires a revocable administrator session without using web cook
     const period=await (await post(base,'admin-miniapp/report',{period:'year',includeLists:false},headers)).json();
     assert.deepEqual(Object.keys(period),['report']);
     assert.equal(period.report.labels.length,12);
-    const screen=await fetch(base+'/admin-miniapp');
+    const [webPanel,screen,compact]=await Promise.all(['/', '/admin-miniapp', '/admin-miniapp/compact'].map(path=>fetch(base+path)));
     assert.equal(screen.status,200);
-    assert.match(screen.headers.get('content-security-policy'),/https:\/\/web\.telegram\.org/);
-    assert.match(await screen.text(),/autocomplete="current-password"/);
-    assert.equal((await post(base,'admin-miniapp/logout',{},headers)).status,200);
+    assert.equal(screen.headers.get('x-frame-options'),null);
+    assert.match(screen.headers.get('content-security-policy'),/frame-ancestors https:\/\/web\.telegram\.org/);
+    assert.equal(webPanel.headers.get('x-frame-options'),'DENY');
+    assert.equal(await screen.text(),await webPanel.text());
+    assert.match(await compact.text(),/autocomplete="current-password"/);
+
+    const bootstrap=await fetch(base+'/api/bootstrap',{headers});
+    assert.equal(bootstrap.status,200);
+    const {user}=await bootstrap.json();
+    assert.equal(user.username,'admin');
+    assert.equal((await post(base,'categories',{name:'Через Telegram'},headers)).status,403);
+    const writeHeaders={...headers,'X-CSRF-Token':user.csrf};
+    assert.equal((await post(base,'categories',{name:'Через Telegram'},writeHeaders)).status,201);
+    const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0a0AAAAASUVORK5CYII=';
+    const upload=await post(base,'images',{image},writeHeaders);
+    assert.equal(upload.status,201);
+    const {image:mediaPath}=await upload.json();
+    assert.equal((await fetch(base+mediaPath)).status,404);
+    const asset=await fetch(base+mediaPath,{headers});
+    assert.equal(asset.status,200);
+    assert.equal(asset.headers.get('cache-control'),'private, no-store');
+    const logout=await post(base,'auth/logout',{},writeHeaders);
+    assert.equal(logout.status,200);
+    assert.equal(logout.headers.get('set-cookie'),null);
+    assert.equal((await fetch(base+'/api/bootstrap',{headers})).status,401);
+    assert.equal((await fetch(base+mediaPath,{headers})).status,404);
     assert.equal((await post(base,'admin-miniapp/report',{},headers)).status,401);
     assert.equal((await fetch(base+'/api/auth/me',{headers:{Cookie:webCookie}})).status,200);
 

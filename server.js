@@ -111,6 +111,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     const bearer=/^Bearer ([a-f0-9]{64})$/i.exec(req.headers.authorization??'')?.[1];
     return bearer?findSession(miniappSessionKey(bearer)):null;
   };
+  const getAdminSession=req=>req.headers.authorization===undefined?getSession(req):getMiniappSession(req);
   const saveSettings=(key,value)=> db.prepare('UPDATE settings SET value=? WHERE key=?').run(JSON.stringify(value),key);
   const products=()=>productImages.serializeAll(db.prepare(`SELECT p.*, (SELECT AVG(rating) FROM reviews WHERE product_id=p.id AND status='published') AS rating, (SELECT COUNT(*) FROM reviews WHERE product_id=p.id AND status='published') AS review_count FROM products p WHERE p.deleted=0 ORDER BY p.sort_order,p.id DESC`).all()).map(serializeProductFlavors);
   const bannerPath=row=>row.image?`/api/banner-images/${row.id}?v=${digest(row.image)}`:'';
@@ -141,16 +142,17 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     try {
       let url;try {url=new URL(req.url,'http://localhost');}catch {fail(400,'Некорректный адрес запроса.');}
       const path=url.pathname,method=req.method;
-      const miniPage=['/miniapp','/miniapp/','/admin-miniapp','/admin-miniapp/'].includes(path);
+      const embeddedAdmin=path==='/admin-miniapp'||path==='/admin-miniapp/';
+      const miniPage=embeddedAdmin||['/miniapp','/miniapp/','/admin-miniapp/compact','/admin-miniapp/compact/'].includes(path);
       if(!miniPage)res.setHeader('X-Frame-Options','DENY');
-      res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self' ${miniPage ? 'https://telegram.org' : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: ${miniPage?'https:':''}; connect-src 'self'; frame-ancestors ${miniPage ? 'https://web.telegram.org https://*.telegram.org' : "'none'"}; base-uri 'self'; form-action 'self'`);
+      res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self' ${miniPage ? 'https://telegram.org' : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: ${embeddedAdmin?'blob:':miniPage?'https:':''}; ${embeddedAdmin?"media-src 'self' blob:; ":''}connect-src 'self'; frame-ancestors ${miniPage ? 'https://web.telegram.org https://*.telegram.org' : "'none'"}; base-uri 'self'; form-action 'self'`);
       const reviewFile=path.match(/^\/api\/review-media\/([a-f0-9-]{36})$/);
-      if(reviewFile){if(!['GET','HEAD'].includes(method))fail(405,'Метод не поддерживается.');await reviewMedia.serve(req,res,reviewFile[1],url.searchParams,Boolean(getSession(req)));return;}
+      if(reviewFile){if(!['GET','HEAD'].includes(method))fail(405,'Метод не поддерживается.');await reviewMedia.serve(req,res,reviewFile[1],url.searchParams,Boolean(getAdminSession(req)));return;}
       const bannerMatch=path.match(/^\/api\/banner-images\/(\d+)$/);
       if(bannerMatch) {
         if(!['GET','HEAD'].includes(method))fail(405,'Метод не поддерживается.');
         const banner=db.prepare('SELECT id,image,active FROM banners WHERE id=?').get(Number(bannerMatch[1]));
-        if(!banner?.image||(!banner.active&&!getSession(req)))fail(404,'Баннер не найден.');
+        if(!banner?.image||(!banner.active&&!getAdminSession(req)))fail(404,'Баннер не найден.');
         const hash=digest(banner.image);
         if(url.searchParams.get('v')!==hash)fail(404,'Изображение баннера изменилось.');
         const match=/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(banner.image);
@@ -168,7 +170,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
         const image=db.prepare('SELECT i.data,p.active,p.visible,p.stock,p.deleted FROM product_images i LEFT JOIN products p ON p.id=i.product_id WHERE i.id=?').get(imageMatch[1]);
         if(!image)fail(404,'Фотография не найдена.');
         const published=image.active===1&&image.visible===1&&image.stock>0&&image.deleted===0;
-        if(!published&&!getSession(req))fail(404,'Фотография не найдена.');
+        if(!published&&!getAdminSession(req))fail(404,'Фотография не найдена.');
         const [,type,encoded]=/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(image.data);
         const etag=`"${imageMatch[1]}"`;
         res.setHeader('Cache-Control',published?'public, max-age=86400, immutable':'private, no-store');
@@ -282,22 +284,27 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           const sessionToken=token(),csrf=token();
           if(miniappLogin){
             db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(miniappSessionKey(sessionToken),admin.id,csrf,now+sessionDuration);
-            return json(res,200,{session:sessionToken});
+            return json(res,200,{session:sessionToken,username:admin.username,csrf});
           }
           db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(digest(sessionToken),admin.id,csrf,now+sessionDuration);
           return json(res,200,{username:admin.username,csrf},{'Set-Cookie':`session=${sessionToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secureCookie?'; Secure':''}`});
         }
-        const session=getSession(req);
+        const session=getAdminSession(req);
         if(!session) fail(401,'Войдите в аккаунт администратора.');
         if(method!=='GET'&&req.headers['x-csrf-token']!==session.csrf) fail(403,'Сессия запроса недействительна. Обновите страницу.');
         if(path==='/api/auth/me'&&method==='GET') return json(res,200,{username:session.username,csrf:session.csrf});
         const pushCookie = (id, age) => `order_push_device=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${secureCookie?'; Secure':''}`;
         if(path==='/api/auth/logout'&&method==='POST') {
+          if(req.headers.authorization!==undefined){
+            db.prepare('DELETE FROM sessions WHERE token=?').run(session.token);
+            return json(res,200,{ok:true});
+          }
           const device=req.headers.cookie?.match(/(?:^|;\s*)order_push_device=([a-f0-9]{64})(?:;|$)/)?.[1];
           if(device)orderPush.unsubscribe(session.admin_id,device);
           db.prepare('DELETE FROM sessions WHERE token=?').run(session.token);
           return json(res,200,{ok:true},{'Set-Cookie':[`session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookie?'; Secure':''}`,pushCookie('',0)]});
         }
+        if(path==='/api/order-push'&&req.headers.authorization!==undefined)fail(403,'Подключите уведомления в веб-панели.');
         if(path==='/api/order-push'&&method==='GET')return json(res,200,{publicKey:orderPush.publicKey()});
         if(path==='/api/order-push'&&method==='POST') {
           const subscription=await body(req,4096);
@@ -432,7 +439,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
             if(!await verifyPasswordAsync(current,admin.password))fail(400,'Текущий пароль неверен.');
             return hashPasswordAsync(next);
           });
-          if(!getSession(req))fail(401,'Войдите в аккаунт администратора.');
+          if(!findSession(session.token))fail(401,'Войдите в аккаунт администратора.');
           if(!db.prepare('UPDATE admins SET password=? WHERE id=? AND password=?').run(replacement,admin.id,admin.password).changes)fail(409,'Пароль уже изменён. Повторите вход.');
           db.prepare('DELETE FROM sessions WHERE admin_id=? AND token!=?').run(admin.id,session.token);return json(res,200,{ok:true});
         }
