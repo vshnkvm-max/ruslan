@@ -1,6 +1,6 @@
 import { inventoryReport, periods, reportToday } from './admin-report.js';
-import { statisticsChart, stockVariants } from './admin-report-view.js';
-import { catalogRoute, renderCatalog, renderCatalogResults } from './admin-catalog-view.js';
+import { statisticsChart } from './admin-report-view.js';
+import { catalogHref, catalogRoute, renderCatalog, renderCatalogResults, renderProductDetails } from './admin-catalog-view.js';
 
 const $ = (selector, root=document) => root.querySelector(selector);
 const e = value => String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
@@ -102,7 +102,7 @@ const paths={
  help:'M9 9a3 3 0 1 1 5 2c-2 1-2 2-2 3 M12 17h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'
 };
 const icon=(name,cls='')=>`<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.box}"/></svg>`;
-const catalogHelpers={icon,artwork};
+const catalogHelpers={icon,artwork,selection:productCheckbox};
 function artwork(value,large=false) {
  if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(value||'')||/^\/api\/images\/[a-f0-9-]{36}$/.test(value||''))return `<img class="product-photo ${large?'large':''}" ${adminMediaSource(value)} alt="Фото товара" loading="lazy" decoding="async">`;
  return `<span class="photo-placeholder" aria-label="Нет фотографии">${icon('box')}</span>`;
@@ -140,6 +140,7 @@ let state={user:null,data:null,page:'products',query:'',filter:'all',category:'a
 const mobileCatalog={search:'',tab:'options',photo:0};
 const pageFromHash=()=>embeddedAdmin&&/^#products\?/.test(location.hash)?'products':location.hash.slice(1);
 let previousFocus=null;
+let productCard=null;
 let lastRenderedPage=null;
 let requestedFilter=null;
 const supportsOrderPush = !embeddedAdmin && window.isSecureContext && 'serviceWorker' in navigator &&
@@ -243,7 +244,10 @@ function renderMain(){
  const catalog=state.page==='products'&&embeddedPhone?.matches;
  const route=catalogRoute(location.hash);
  const main=$('#main-content');
- main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,mobileCatalog,catalogHelpers):(renderers[state.page]||renderProducts)();
+ main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,{...mobileCatalog,filter:state.filter},catalogHelpers,{
+  actions:productActionsButton(),status:productStatusFilter(true)
+ }):(renderers[state.page]||renderProducts)();
+ if(state.page==='products')updateProductSelection();
  if(catalog&&route.table)main.insertAdjacentHTML('afterbegin','<div class="tg-catalog-return"><a class="tg-catalog-back" href="#products">'+icon('back')+'К категориям</a></div>');
  $('#main-content').classList.toggle('page-arrival',lastRenderedPage!==state.page);lastRenderedPage=state.page;
 }
@@ -263,17 +267,77 @@ function renderStatistics(){
  const periodDate=period==='month'
   ? `<span class="sr-only">Месяц статистики</span><input id="statistics-month" type="month" value="${month}">`
   : `<span class="sr-only">Дата статистики</span><input id="statistics-date" type="date" value="${day}">`;
- return pageHeading('Статистика')+`<div class="statistics-sections"><section class="statistics-group revenue-statistics"><div class="statistics-heading"><h2>Показатели за <label class="statistics-period">${periodDate}</label> <span class="statistics-scope">по всем товарам магазина</span></h2></div>${periodControls}<div class="revenue-cards">${measures.map(([key,label,value])=>`<button type="button" class="revenue-card ${selected===key?'active':''}" data-action="statistics-measure" data-value="${key}" aria-pressed="${selected===key}"><strong>${money(value)}</strong><span>${label}</span></button>`).join('')}</div>${statisticsChart(values,report.labels)}<p class="statistics-note">За выбранный период. Себестоимость ручных продаж без состава товаров неизвестна и не учитывается в прибыли.</p></section><section class="statistics-group"><h2>Заказы</h2><div class="metrics-grid">${metric('Новые заказы',d.orders.filter(o=>o.status==='new').length,'bag','Ожидают обработки')}${metric('В работе',d.orders.filter(o=>o.status==='accepted').length,'clock','Готовятся к выдаче')}${metric('Выполнено',report.orders.completed,'check','Переданы клиентам')}${metric('Отменено',d.orders.filter(o=>o.status==='cancelled').length,'close','Отменённые заказы')}</div></section><div class="statistics-bottom"><section class="statistics-group top-products-statistics"><h2>Топ-10 товаров по просмотрам</h2><p class="statistics-note">За всё время · открытия карточек товаров</p><div class="panel">${topProducts.length?`<div class="table-scroll"><table class="top-products-table"><thead><tr><th scope="col">№</th><th scope="col">Товар</th><th scope="col">Просмотры</th></tr></thead><tbody>${topProducts.map((p,i)=>`<tr><td>${i+1}</td><td><strong>${e(p.name)}</strong><small class="cell-note">${e(p.category)}</small></td><td>${p.views.toLocaleString('ru-RU')}</td></tr>`).join('')}</tbody></table></div>`:empty('Просмотров пока нет','')}</div></section><section class="statistics-group warehouse-statistics"><h2>Оценка склада</h2>${missingCost?`<div class="notice warehouse-warning" role="status">${icon('box')}<span><strong>Не указана закупочная цена</strong><br>Товаров с остатком и нулевой себестоимостью: ${missingCost}. Их стоимость по себестоимости не включена в оценку.</span></div>`:''}<div class="metrics-grid warehouse-quantity">${metric('Количество товара',stockQuantity.toLocaleString('ru-RU')+' ед.','box','Все остатки, включая архив')}</div><div class="metrics-grid warehouse-values">${metric('Стоимость в розничных ценах',money(stockRetail),'wallet','Остаток × цена продажи')}${metric('Стоимость по себестоимости',money(stockCost),'box','Остаток × закупочная цена')}</div></section></div></div>`;
+ return pageHeading('Статистика')+`<div class="statistics-sections"><section class="statistics-group revenue-statistics"><div class="statistics-heading"><h2>Показатели за <label class="statistics-period">${periodDate}</label> <span class="statistics-scope">по всем товарам магазина</span></h2></div>${periodControls}<div class="revenue-cards">${measures.map(([key,label,value])=>`<button type="button" class="revenue-card ${selected===key?'active':''}" data-action="statistics-measure" data-value="${key}" aria-pressed="${selected===key}"><strong>${money(value)}</strong><span>${label}</span></button>`).join('')}</div>${statisticsChart(values,report.labels,Boolean(embeddedPhone?.matches))}<p class="statistics-note">За выбранный период. Себестоимость ручных продаж без состава товаров неизвестна и не учитывается в прибыли.</p></section><section class="statistics-group"><h2>Заказы</h2><div class="metrics-grid">${metric('Новые заказы',d.orders.filter(o=>o.status==='new').length,'bag','Ожидают обработки')}${metric('В работе',d.orders.filter(o=>o.status==='accepted').length,'clock','Готовятся к выдаче')}${metric('Выполнено',report.orders.completed,'check','Переданы клиентам')}${metric('Отменено',d.orders.filter(o=>o.status==='cancelled').length,'close','Отменённые заказы')}</div></section><div class="statistics-bottom"><section class="statistics-group top-products-statistics"><h2>Топ-10 товаров по просмотрам</h2><p class="statistics-note">За всё время · открытия карточек товаров</p><div class="panel">${topProducts.length?`<div class="table-scroll"><table class="top-products-table"><thead><tr><th scope="col">№</th><th scope="col">Товар</th><th scope="col">Просмотры</th></tr></thead><tbody>${topProducts.map((p,i)=>`<tr><td>${i+1}</td><td><strong>${e(p.name)}</strong><small class="cell-note">${e(p.category)}</small></td><td>${p.views.toLocaleString('ru-RU')}</td></tr>`).join('')}</tbody></table></div>`:empty('Просмотров пока нет','')}</div></section><section class="statistics-group warehouse-statistics"><h2>Оценка склада</h2>${missingCost?`<div class="notice warehouse-warning" role="status">${icon('box')}<span><strong>Не указана закупочная цена</strong><br>Товаров с остатком и нулевой себестоимостью: ${missingCost}. Их стоимость по себестоимости не включена в оценку.</span></div>`:''}<div class="metrics-grid warehouse-quantity">${metric('Количество товара',stockQuantity.toLocaleString('ru-RU')+' ед.','box','Все остатки, включая архив')}</div><div class="metrics-grid warehouse-values">${metric('Стоимость в розничных ценах',money(stockRetail),'wallet','Остаток × цена продажи')}${metric('Стоимость по себестоимости',money(stockCost),'box','Остаток × закупочная цена')}</div></section></div></div>`;
+}
+function productCheckbox(p) {
+ return `<input type="checkbox" data-select="${p.id}" aria-label="Выбрать ${e(p.name)}" ${state.selected.has(p.id)?'checked':''}>`;
+}
+function productActionsButton() {
+ return `<button type="button" class="button secondary catalog-actions-button" data-action="product-actions" aria-haspopup="dialog">
+  Действия<span class="catalog-selection-count" hidden></span>${icon('down')}</button>`;
+}
+function productStatusFilter(phone=false) {
+ const options=[['all','Товары в работе'],['low','Заканчиваются'],['out','Нет в наличии'],['archived','Архив']];
+ return `<select id="product-status-filter" class="compact-select" aria-label="Статус товаров">${options
+  .filter(([key])=>!phone||key==='all'||key==='archived')
+  .map(([key,label])=>`<option value="${key}" ${state.filter===key?'selected':''}>${label}</option>`).join('')}</select>`;
+}
+function updateProductSelection(){
+ const inputs=$$('[data-select]');
+ const all=$('#select-all'),count=$('.catalog-selection-count');
+ if(all){
+  const checked=inputs.filter(input=>input.checked).length;
+  all.checked=inputs.length>0&&checked===inputs.length;
+  all.indeterminate=checked>0&&checked<inputs.length;
+ }
+ if(count){
+  count.hidden=state.selected.size===0;
+  count.textContent=state.selected.size;
+ }
+}
+function renderProductRow(p) {
+ return `<tr data-product-row="${p.id}" class="catalog-table-row">
+  <td class="check-cell">${productCheckbox(p)}</td>
+  <td class="photo-cell record-photo"><span class="product-art product-image">${artwork(p.image)}</span></td>
+  <td class="record-name"><button class="product-cell" data-action="open-product" data-id="${p.id}" aria-haspopup="dialog">
+   <span><strong>${e(p.name)}</strong><small>${e(p.category)}${!p.active?' · В архиве':!p.visible?' · Скрыт':''}</small></span></button></td>
+  <td data-label="Сортировка"><input class="sort-input" type="number" min="0" max="1000000" step="1" data-product-order="${p.id}" value="${p.sort_order}" aria-label="Сортировка ${e(p.name)}"></td>
+  <td data-label="Цена"><strong class="price">${money(p.price)}</strong></td>
+  <td data-label="Закупочная цена">${money(p.cost)}</td>
+  <td data-label="Количество"><div class="stock-value ${p.stock===0?'zero':p.stock<10?'low':''}"><i></i>${p.stock} <span>шт.</span></div></td>
+  <td data-label="Вложения">${money(p.stock*p.cost)}</td>
+  <td data-label="Отзывы"><span class="product-rating"><span>★</span> ${p.review_count?Number(p.rating).toFixed(1):'—'} <small>(${p.review_count||0})</small></span></td>
+ </tr>`;
 }
 function renderProducts(){
- const d=state.data;const all=d.products.filter(p=>state.filter==='archived'?!p.active:p.active);
+ const d=state.data;
+ const all=d.products.filter(p=>state.filter==='archived'?!p.active:p.active);
  const categories=d.categories||[...new Set(all.map(p=>p.category))];
- let rows=filtered(all,['name','category']).filter(p=>(state.category==='all'||p.category===state.category)&&(state.filter==='archived'?!p.active:Boolean(p.active)&&(state.filter==='all'||state.filter==='active'||(state.filter==='low'?p.stock>0&&p.stock<10:state.filter==='out'?p.stock===0:false))));
+ const rows=filtered(all,['name','category','sku']).filter(p=>
+  (state.category==='all'||p.category===state.category)&&
+  (state.filter==='low'?p.stock>0&&p.stock<10:state.filter==='out'?p.stock===0:true));
  rows.sort(state.productSort==='name'?(a,b)=>a.name.localeCompare(b.name,'ru'):state.productSort==='price'?(a,b)=>a.price-b.price:(a,b)=>a.sort_order-b.sort_order||b.id-a.id);
  const pag=paginate(rows,'товаров',16);
- return pageHeading('Товары',button('export','Экспорт','download','secondary')+button('add-product','Добавить товар'))+
- `
- <section class="panel catalog-panel"><div class="panel-tabs-row"><div class="tabs category-tabs" role="group" aria-label="Категории товаров"><button class="tab ${state.category==='all'?'active':''}" data-action="product-category" data-value="all">Все <span>${all.length}</span></button>${categories.map(c=>`<button class="tab ${state.category===c?'active':''}" data-action="product-category" data-value="${e(c)}">${e(c)} <span>${all.filter(p=>p.category===c).length}</span></button>`).join('')}<button class="icon-button" data-action="manage-categories" aria-label="Управление категориями">${icon('settings')}</button><button class="category-add icon-button" data-action="add-category" aria-label="Добавить категорию">${icon('plus')}</button></div></div><div class="toolbar">${search('Поиск по товарам…')}<div class="toolbar-right"><label class="select-wrap">${icon('filter')}<select id="category-filter" aria-label="Категория"><option value="all">Все категории</option>${categories.map(c=>`<option ${state.category===c?'selected':''}>${e(c)}</option>`).join('')}</select>${icon('down')}</label><select id="product-status-filter" class="compact-select" aria-label="Статус товаров"><option value="all" ${state.filter==='all'?'selected':''}>Товары в работе</option><option value="low" ${state.filter==='low'?'selected':''}>Заканчиваются</option><option value="out" ${state.filter==='out'?'selected':''}>Нет в наличии</option><option value="archived" ${state.filter==='archived'?'selected':''}>Архив</option></select>${state.selected.size?button('archive-selected',`${state.filter==='archived'?'Восстановить':'В архив'} (${state.selected.size})`,'eye','secondary'):''}${state.selected.size?button('delete-selected-products',`Удалить (${state.selected.size})`,'trash','secondary danger'):''}</div></div><div class="table-scroll"><table class="products-table mobile-records"><thead><tr><th class="check-cell" data-mobile-label="Выбрать все"><input type="checkbox" id="select-all" ${pag.rows.length?'':'disabled'} aria-label="Выбрать товары на странице" ${pag.rows.length&&pag.rows.every(p=>state.selected.has(p.id))?'checked':''}></th><th>Фото</th><th><button class="table-sort" data-action="product-sort" data-value="name">Название ${icon('down')}</button></th><th><button class="table-sort" data-action="product-sort" data-value="manual">Сортировка ${icon('down')}</button></th><th><button class="table-sort" data-action="product-sort" data-value="price">Цена ${icon('down')}</button></th><th>Закупочная цена</th><th>Количество</th><th>Вложения</th><th>Отзывы</th><th class="actions-cell">Действия</th></tr></thead><tbody>${pag.rows.map(p=>`<tr><td class="check-cell"><input type="checkbox" data-select="${p.id}" aria-label="Выбрать ${e(p.name)}" ${state.selected.has(p.id)?'checked':''}></td><td class="photo-cell record-photo"><span class="product-art product-image">${artwork(p.image)}</span></td><td class="record-name"><button class="product-cell" data-action="edit-product" data-id="${p.id}"><span><strong>${e(p.name)}</strong><small>${e(p.category)}${!p.active?' · В архиве':''}</small></span></button></td><td data-label="Сортировка"><input class="sort-input" type="number" min="0" max="1000000" step="1" data-product-order="${p.id}" value="${p.sort_order}" aria-label="Сортировка ${e(p.name)}"></td><td data-label="Цена"><strong class="price">${money(p.price)}</strong></td><td data-label="Закупочная цена">${money(p.cost)}</td><td data-label="Количество"><div class="stock-value ${p.stock===0?'zero':p.stock<10?'low':''}"><i></i>${p.stock} <span>шт.</span></div>${stockVariants(p)}</td><td data-label="Вложения">${money(p.stock*p.cost)}</td><td data-label="Отзывы"><button class="product-rating" data-action="product-reviews" data-id="${p.id}" aria-label="Отзывы о ${e(p.name)}"><span>★</span> ${p.review_count?Number(p.rating).toFixed(1):'—'} <small>(${p.review_count||0})</small></button><span class="product-visibility">${p.active?'В работе':'В архиве'}</span></td><td class="row-actions"><button class="icon-button visibility-toggle" data-action="toggle-visibility" data-id="${p.id}" aria-label="${p.visible?'Скрыть':'Показать'} ${e(p.name)}">${p.visible?'✅':'❌'}</button><button class="icon-button row-edit" data-action="edit-product" data-id="${p.id}" aria-label="Редактировать ${e(p.name)}">${icon('edit')}</button><button class="icon-button row-delete" data-action="archive-product" data-id="${p.id}" aria-label="${p.active?'В архив':'Восстановить'} ${e(p.name)}">${icon(p.active?'box':'plus')}</button><button class="icon-button danger" data-action="delete-product" data-id="${p.id}" aria-label="Удалить ${e(p.name)}">${icon('trash')}</button></td></tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Товаров пока нет','',button('add-product','Добавить первый товар'))}</div>${pag.footer}</section>`;
+ return pageHeading('Товары',button('export','Экспорт','download','secondary')+button('add-product','Добавить товар'))+`
+ <section class="panel catalog-panel">
+  <div class="panel-tabs-row"><div class="tabs category-tabs" role="group" aria-label="Категории товаров">
+   <button class="tab ${state.category==='all'?'active':''}" data-action="product-category" data-value="all">Все <span>${all.length}</span></button>
+   ${categories.map(c=>`<button class="tab ${state.category===c?'active':''}" data-action="product-category" data-value="${e(c)}">${e(c)} <span>${all.filter(p=>p.category===c).length}</span></button>`).join('')}
+   <button class="icon-button" data-action="manage-categories" aria-label="Управление категориями">${icon('settings')}</button>
+   <button class="category-add icon-button" data-action="add-category" aria-label="Добавить категорию">${icon('plus')}</button>
+  </div></div>
+  <div class="toolbar">${search('Поиск по товарам…')}<div class="toolbar-right">${productStatusFilter()}${productActionsButton()}</div></div>
+  <div class="table-scroll"><table class="products-table mobile-records">
+   <thead><tr>
+    <th class="check-cell" data-mobile-label="Выбрать все"><input type="checkbox" id="select-all" ${pag.rows.length?'':'disabled'} aria-label="Выбрать товары на странице"></th>
+    <th>Фото</th><th><button class="table-sort" data-action="product-sort" data-value="name">Название ${icon('down')}</button></th>
+    <th><button class="table-sort" data-action="product-sort" data-value="manual">Сортировка ${icon('down')}</button></th>
+    <th><button class="table-sort" data-action="product-sort" data-value="price">Цена ${icon('down')}</button></th>
+    <th>Закупочная цена</th><th>Количество</th><th>Вложения</th><th>Отзывы</th>
+   </tr></thead>
+   <tbody>${pag.rows.map(renderProductRow).join('')}</tbody></table>
+   ${rows.length?'':all.length?empty():empty('Товаров пока нет','',button('add-product','Добавить первый товар'))}</div>${pag.footer}
+ </section>`;
 }
 function customerRows(){return filtered(state.data.customers,['name','phone','id','username','city']).filter(c=>(state.filter==='all'||(c.banned?'banned':c.status)===state.filter)&&c.spent>=state.customerMinSpent&&c.orders_count>=state.customerMinOrders);}
 function renderCustomers(){
@@ -317,11 +381,50 @@ function renderContent(){
  const d=state.data;const s=d.shop;
  return pageHeading('Редактирование')+`<div class="content-tabs"><button data-action="content-tab" data-value="info" class="${state.contentTab==='info'?'active':''}">Информация о магазине</button><button data-action="content-tab" data-value="banners" class="${state.contentTab==='banners'?'active':''}">Баннеры <span>${d.banners.length}</span></button></div>${state.contentTab==='info'?`<div class="content-form-layout"><section class="panel settings-panel"><div class="section-heading"><h2>Основная информация</h2>${icon('edit')}</div><form id="shop-form"><div class="form-grid"><label>Телефон<input name="phone" value="${e(s.phone)}" maxlength="200"></label><label>Бот для ссылок на товары<input name="botUsername" maxlength="32" value="${e(s.botUsername||'gas_shop_vape_bot')}" placeholder="gas_shop_vape_bot"></label><label>Telegram ID менеджера<input name="managerTelegramId" inputmode="numeric" pattern="[1-9][0-9]{0,15}" maxlength="16" value="${e(s.managerTelegramId)}"></label></div><div class="form-error" role="alert"></div><button type="submit" class="button primary">${icon('check')}Сохранить изменения</button></form></section></div>`:`<div class="banner-toolbar"><span class="muted">Баннеры на главной странице магазина</span>${button('add-banner','Добавить баннер')}</div><div class="banner-grid">${d.banners.length?d.banners.map(b=>`<article class="panel banner-card"><div class="banner-visual ${b.image?'has-image':''}" style="--banner-color:${e(b.color)}">${b.image?`<img class="banner-cover" ${adminMediaSource(b.image)} alt="${e(b.title)}">`:''}<span class="banner-brand">${e(s.name)}</span><h2>${e(b.title)}</h2><p>${e(b.subtitle)}</p><span class="banner-circle"></span><span class="banner-arrow">${icon('arrow')}</span></div><div class="banner-card-bottom"><span class="badge ${b.active?'published':'hidden'}"><i></i>${b.active?'Активен':'Скрыт'}</span><div><button class="icon-button" data-action="edit-banner" data-id="${b.id}" aria-label="Редактировать баннер">${icon('edit')}</button><button class="icon-button danger" data-action="delete-banner" data-id="${b.id}" aria-label="Удалить баннер">${icon('trash')}</button></div></div></article>`).join(''):`<div class="panel banner-empty">${empty('Баннеров пока нет','Создайте первый баннер для главной страницы магазина.',button('add-banner','Добавить первый баннер'))}</div>`}</div>`}`;
 }
-function openModal(title,subtitle,content,wide=false){
- previousFocus=document.activeElement;
- $('#overlay-root').innerHTML=`<div class="modal-backdrop" data-action="backdrop-close"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-header"><div><h2 id="modal-title">${e(title)}</h2>${subtitle?`<p>${e(subtitle)}</p>`:''}</div><button class="icon-button" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button></header><div class="modal-content">${content}</div></section></div>`;document.body.classList.add('modal-open');$('.modal').focus();
+function openModal(title,subtitle,content,wide=false,variant=''){
+ if(!document.body.classList.contains('modal-open'))previousFocus=document.activeElement;
+ $('#overlay-root').innerHTML=`<div class="modal-backdrop ${variant}" data-action="backdrop-close"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-header"><div><h2 id="modal-title">${e(title)}</h2>${subtitle?`<p>${e(subtitle)}</p>`:''}</div><button class="icon-button" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button></header><div class="modal-content">${content}</div></section></div>`;document.body.classList.add('modal-open');$('.modal').focus();
 }
-function closeModal(){$('#overlay-root').innerHTML='';document.body.classList.remove('modal-open');previousFocus?.focus();}
+function closeModal(){
+ const id=productCard?.id;
+ productCard=null;
+ $('#overlay-root').innerHTML='';
+ document.body.classList.remove('modal-open');
+ if(previousFocus?.isConnected)previousFocus.focus();
+ else if(id)$(`[data-action="open-product"][data-id="${id}"]`)?.focus({preventScroll:true});
+ previousFocus=null;
+}
+function dismissModal(){
+ if(productCard&&!$('.catalog-drawer'))openProductCard(productCard.id);
+ else closeModal();
+}
+function openProductCard(id){
+ const product=state.data.products.find(p=>p.id===id);
+ if(!product){closeModal();return;}
+ if(productCard?.id!==id)productCard={id,tab:'options',photo:0};
+ const existing=$('.catalog-drawer .modal');
+ const scrollTop=existing?.scrollTop||0;
+ const content=renderProductDetails(state.data,product,productCard,catalogHelpers,false);
+ openModal(product.name,'',content,false,existing?'catalog-drawer catalog-drawer-static':'catalog-drawer');
+ $('.catalog-drawer .modal').scrollTop=scrollTop;
+}
+function redrawProductCard(){
+ if(productCard)openProductCard(productCard.id);
+ else renderMain();
+}
+function productActionsModal(){
+ const count=state.selected.size;
+ if(!count){
+  openModal('Действия с товарами','','<p>Отметьте товары в списке, чтобы выбрать действие.</p>');
+  return;
+ }
+ const archived=state.filter==='archived';
+ openModal('Действия с товарами',`Выбрано: ${count}`,`<div class="catalog-bulk-actions">
+  <button class="button secondary" data-action="apply-product-action" data-value="${archived?'restore':'archive'}">${icon('box')}${archived?'Восстановить':'В архив'}</button>
+  <button class="button secondary" data-action="apply-product-action" data-value="hide">${icon('eye')}Скрыть с витрины</button>
+  <button class="button secondary danger" data-action="delete-selected-products">${icon('trash')}Удалить</button>
+ </div>`);
+}
 const formActions=(label='Сохранить изменения')=>`<div class="form-error" role="alert"></div><div class="modal-footer"><button type="button" class="button secondary" data-action="close-modal">Отмена</button><button type="submit" class="button primary">${icon('check')}${label}</button></div>`;
 function formattedDescription(value){return String(value||'').split('\n').map(line=>{const match=/^(##|###) (.*)$/.exec(line);const text=e(match?match[2]:line).replace(/\*\*([^\n]*?)\*\*/g,'<strong>$1</strong>').replace(/_([^\n]*?)_/g,'<em>$1</em>').replace(/\[color=(#[0-9a-fA-F]{6})\]([^\n]*?)\[\/color\]/g,'<span style="color:$1">$2</span>');return match?`<${match[1]==='##'?'h2':'h3'}>${text}</${match[1]==='##'?'h2':'h3'}>`:`<p>${text||'<br>'}</p>`;}).join('');}
 function descriptionEditor(value,id,label,name='description'){return `<div class="description-editor"><label for="${id}">${label}</label><div class="description-toolbar" role="group" aria-label="Форматирование описания"><button type="button" data-action="description-inline" data-editor="${id}" data-value="**" aria-label="Жирный"><strong>Ж</strong></button><button type="button" data-action="description-inline" data-editor="${id}" data-value="_" aria-label="Курсив"><em>К</em></button><button type="button" data-action="description-heading" data-editor="${id}" data-value="##">H2</button><button type="button" data-action="description-heading" data-editor="${id}" data-value="###">H3</button><button type="button" data-action="description-heading" data-editor="${id}" data-value="" aria-label="Обычный абзац">¶</button><label>Цвет<input type="color" data-description-color="${id}" value="#087fff" aria-label="Цвет текста описания"></label></div><textarea id="${id}" name="${name}" rows="5" maxlength="2000">${e(value)}</textarea><small class="muted">Выделите текст для жирного, курсива или цвета. H2, H3 и ¶ меняют текущий абзац.</small><div class="description-preview" aria-label="Предпросмотр описания">${formattedDescription(value)}</div></div>`;}
@@ -372,7 +475,10 @@ function editCustomerModal(id){
 }
 function deleteRecordsModal(kind,ids){
  const label=kind==='products'?'товар':'клиента';
- openModal(ids.length>1?`Удалить выбранные ${kind==='products'?'товары':'записи'}?`:`Удалить ${label}?`,'',`<p>Запись будет удалена из списка. Связанные заказы и история сохранятся.</p><form id="delete-records-form" data-kind="${kind}" data-ids="${ids.join(',')}">${formActions('Удалить')}</form>`);
+ const multiple=ids.length>1;
+ const title=multiple?`Удалить выбранные ${kind==='products'?'товары':'записи'}?`:`Удалить ${label}?`;
+ const summary=multiple?`Выбрано: ${ids.length}`:'';
+ openModal(title,summary,`<p>${multiple?'Выбранные записи будут удалены':'Запись будет удалена'} из списка. Связанные заказы и история сохранятся.</p><form id="delete-records-form" data-kind="${kind}" data-ids="${ids.join(',')}">${formActions('Удалить')}</form>`);
 }
 function bannerModal(id){
  const b=state.data.banners.find(b=>b.id===id)||{image:'',title:'',subtitle:'',color:'#d9edca',link:'',description:'',active:1};
@@ -533,6 +639,12 @@ async function mutate(path,body,method='PATCH',message='Изменения со�
 document.addEventListener('click',async event=>{
  if(event.target.closest('.sidebar nav a'))document.body.classList.remove('nav-open');
  if(event.isTrusted && event.target.closest('nav a[href="#orders"], [data-action="notifications"]'))void enableOrderPush(true);
+ const row=event.target.closest('[data-product-row]');
+ if(row&&!event.target.closest('button,input,select,label,a')){
+  $('.product-cell',row)?.focus({preventScroll:true});
+  openProductCard(Number(row.dataset.productRow));
+  return;
+ }
  const el=event.target.closest('[data-action]');if(!el)return;
  const action=el.dataset.action,id=Number(el.dataset.id),value=el.dataset.value;
  if(el.disabled)return;
@@ -541,20 +653,51 @@ document.addEventListener('click',async event=>{
   else if(action==='remove-banner-photo'){$('#banner-form [name=image]').value='';$('#banner-photo-file').value='';$('#banner-photo-preview').innerHTML=artwork('');}
   else if(action==='toggle-password'){const input=$('input[name=password]');const show=input.type==='password';input.type=show?'text':'password';el.setAttribute('aria-label',show?'Скрыть пароль':'Показать пароль');}
   else if(action==='filter'){state.filter=value;state.pageNumber=1;renderMain();}
+  else if(action==='open-product')openProductCard(id);
   else if(action==='catalog-product-tab'){
-   mobileCatalog.tab=value;renderMain();
-   $('#main-content [data-value="'+value+'"]')?.focus({preventScroll:true});
+   (productCard||mobileCatalog).tab=value;redrawProductCard();
+   $(`[data-action="catalog-product-tab"][data-value="${value}"]`)?.focus({preventScroll:true});
   }
   else if(action==='catalog-photo'){
-   mobileCatalog.photo+=Number(el.dataset.step);renderMain();
+   (productCard||mobileCatalog).photo+=Number(el.dataset.step);redrawProductCard();
    $('.tg-photo-controls button:not([disabled])')?.focus({preventScroll:true});
   }
   else if(action==='page'||action==='page-next'||action==='page-prev'){state.pageNumber=action==='page'?Number(value):state.pageNumber+(action==='page-next'?1:-1);renderMain();}
   else if(action==='add-product'||action==='edit-product')productModal(id);
   else if(action==='create-document')openModal('Создать документ','Выберите действие.',`<div class="document-actions">${button('document-sale','Продажа','bag','secondary')}${button('document-purchase','Закупка','box','secondary')}${button('document-writeoff','Списание','trash','secondary')}</div>`);
   else if(action==='add-customer'||action==='edit-customer')editCustomerModal(id);
-  else if(action==='toggle-visibility'){const p=state.data.products.find(p=>p.id===id);await mutate(`/products/${id}`,{visible:!p.visible},'PATCH',p.visible?'Товар скрыт':'Товар виден в боте');}
-  else if(action==='archive-product'){const p=state.data.products.find(p=>p.id===id);await mutate(`/products/${id}`,{active:!p.active},'PATCH',p.active?'Товар в архиве':'Товар восстановлен');state.selected.delete(id);renderMain();}
+  else if(action==='toggle-visibility'||action==='archive-product'){
+   const p=state.data.products.find(product=>product.id===id);
+   if(!p)return;
+   el.disabled=true;
+   const visibility=action==='toggle-visibility';
+   await mutate(`/products/${id}`,visibility?{visible:!p.visible}:{active:!p.active},'PATCH',
+    visibility?(p.visible?'Товар скрыт':'Товар виден на витрине'):(p.active?'Товар в архиве':'Товар восстановлен'));
+   if(!visibility)state.selected.delete(id);
+   redrawProductCard();
+  }
+  else if(action==='toggle-flavor-visibility'){
+   el.disabled=true;
+   const visible=el.getAttribute('aria-pressed')!=='true';
+   await mutate(`/products/${id}/flavor-visibility`,{name:value,visible},'PATCH',visible?'Опция показана':'Опция скрыта');
+   redrawProductCard();
+   $$('[data-action="toggle-flavor-visibility"]').find(button=>button.dataset.value===value)?.focus({preventScroll:true});
+  }
+  else if(action==='product-actions')productActionsModal();
+  else if(action==='apply-product-action'){
+   const buttons=$$('.catalog-bulk-actions button');
+   buttons.forEach(button=>{button.disabled=true;});
+   try{
+    const {updated}=await api('/products/bulk',{method:'PATCH',body:{ids:[...state.selected],action:value}});
+    state.selected.clear();
+    await refresh();
+    closeModal();
+    const labels={archive:'В архиве',restore:'Восстановлено',hide:'Скрыто'};
+    toast(`${labels[value]}: ${updated}`);
+   }finally{
+    buttons.forEach(button=>{button.disabled=false;});
+   }
+  }
   else if(action==='delete-product')deleteRecordsModal('products',[id]);
   else if(action==='delete-selected-products')deleteRecordsModal('products',[...state.selected]);
   else if(action==='manage-categories')manageCategories();
@@ -576,7 +719,6 @@ document.addEventListener('click',async event=>{
   else if(action==='product-category'){state.category=value;state.pageNumber=1;renderMain();}
   else if(action==='product-sort'){state.productSort=value;renderMain();}
   else if(action==='add-category')openModal('Добавить категорию','',`<form id="category-form"><label>Название категории<input name="name" required maxlength="80"></label>${formActions('Добавить категорию')}</form>`);
-  else if(action==='product-reviews'){const p=state.data.products.find(p=>p.id===id);const reviews=state.data.reviews.filter(r=>r.product_id===id&&r.status==='published');openModal('Отзывы о товаре',p.name,reviews.length?reviews.map(r=>`<article class="review"><strong>${e(r.customer_name)} · ${r.rating} ★</strong><p>${e(r.text)}</p></article>`).join(''):empty('Отзывов пока нет','Опубликованные отзывы появятся здесь.'));}
   else if(action==='add-banner'||action==='edit-banner')bannerModal(id);
   else if(action==='order-detail')orderModal(id);
   else if(action==='customer-detail')customerModal(id);
@@ -616,8 +758,8 @@ document.addEventListener('click',async event=>{
   else if(action==='purchase-tab'){for(const tab of ['items','payment']){document.getElementById('purchase-'+tab+'-panel').hidden=tab!==value;document.getElementById('purchase-tab-'+tab).setAttribute('aria-selected',String(tab===value));}}
   else if(action==='purchase-print'){$('#purchase-item-search').value='';renderPurchaseRows();window.print();}
   else if(action.startsWith('document-'))transactionModal(action.slice(9));
-  else if(action==='close-modal')closeModal();
-  else if(action==='backdrop-close'&&event.target===el)closeModal();
+  else if(action==='close-modal')dismissModal();
+  else if(action==='backdrop-close'&&event.target===el)dismissModal();
   else if(action==='open-nav')document.body.classList.add('nav-open');
   else if(action==='close-nav')document.body.classList.remove('nav-open');
   else if(action==='content-tab'){state.contentTab=value;renderMain();}
@@ -628,7 +770,6 @@ document.addEventListener('click',async event=>{
   else if(action==='logout'){await api('/auth/logout',{method:'POST',body:{}});if(embeddedAdmin)setEmbeddedSession('');closeModal();state.user=null;state.data=null;renderLogin();}
   else if(action==='toggle-customer'){el.disabled=true;const c=state.data.customers.find(c=>c.id===id);await mutate(`/customers/${id}`,{banned:!c.banned},'PATCH',c.banned?'Клиент разблокирован':'Клиент заблокирован');closeModal();}
   else if(action==='review-publish'||action==='review-hide'){el.disabled=true;await mutate(`/reviews/${id}`,{status:action==='review-publish'?'published':'hidden'});}
-  else if(action==='archive-selected'){el.disabled=true;for(const pid of state.selected){await api(`/products/${pid}`,{method:'PATCH',body:{active:state.filter==='archived'}});}state.selected.clear();await refresh();toast(state.filter==='archived'?'Товары восстановлены':'Товары перенесены в архив');}
   else if(action==='review-delete'){openModal('Удалить отзыв?','Это действие нельзя отменить.',`<p>Отзыв будет удалён вместе с фото и видео.</p><div class="modal-footer"><button class="button secondary" data-action="close-modal">Отмена</button><button class="button danger-solid" data-action="confirm-delete-review" data-id="${id}">${icon('trash')}Удалить</button></div>`);}
   else if(action==='confirm-delete-review'){el.disabled=true;await mutate(`/reviews/${id}`,undefined,'DELETE','Отзыв удалён');closeModal();}
   else if(action==='delete-banner'){openModal('Удалить баннер?','Это действие нельзя отменить.',`<p>Баннер будет удалён из панели и витрины.</p><div class="modal-footer"><button class="button secondary" data-action="close-modal">Отмена</button><button class="button danger-solid" data-action="confirm-delete-banner" data-id="${id}">${icon('trash')}Удалить</button></div>`);}
@@ -651,7 +792,8 @@ document.addEventListener('input',event=>{
  if(event.target.id==='table-search'){const position=event.target.selectionStart;state.query=event.target.value;state.pageNumber=1;renderMain();const input=$('#table-search');input.focus();try{input.setSelectionRange(position,position);}catch{}}
  if(event.target.id==='tg-catalog-search'){
   mobileCatalog.search=event.target.value;
-  $('#tg-catalog-results').innerHTML=renderCatalogResults(state.data,catalogRoute(location.hash),mobileCatalog.search,catalogHelpers);
+  $('#tg-catalog-results').innerHTML=renderCatalogResults(state.data,catalogRoute(location.hash),{...mobileCatalog,filter:state.filter},catalogHelpers);
+  updateProductSelection();
  }
 });
 document.addEventListener('change',async event=>{
@@ -686,9 +828,16 @@ document.addEventListener('change',async event=>{
  if(el.id==='product-status-filter'||el.id==='customer-status-filter'){if(el.id==='product-status-filter')state.selected.clear();state.filter=el.value;state.pageNumber=1;renderMain();}
  if(el.dataset.customerSelect){el.checked?state.customerSelected.add(Number(el.dataset.customerSelect)):state.customerSelected.delete(Number(el.dataset.customerSelect));renderMain();}
  if(el.id==='select-all-customers'){$$('[data-customer-select]').forEach(input=>el.checked?state.customerSelected.add(Number(input.dataset.customerSelect)):state.customerSelected.delete(Number(input.dataset.customerSelect)));renderMain();}
- if(el.id==='category-filter'){state.category=el.value;state.pageNumber=1;renderMain();}
- if(el.dataset.select){el.checked?state.selected.add(Number(el.dataset.select)):state.selected.delete(Number(el.dataset.select));renderMain();}
- if(el.id==='select-all'){$$('[data-select]').forEach(input=>el.checked?state.selected.add(Number(input.dataset.select)):state.selected.delete(Number(input.dataset.select)));renderMain();}
+ if(el.dataset.select||el.id==='select-all'){
+  const inputs=el.id==='select-all'?$$('[data-select]'):[el];
+  for(const input of inputs){
+   input.checked=el.checked;
+   const id=Number(input.dataset.select);
+   if(input.checked)state.selected.add(id);
+   else state.selected.delete(id);
+  }
+  updateProductSelection();
+ }
 });
 const $$=(selector,root=document)=>[...root.querySelectorAll(selector)];
 document.addEventListener('submit',async event=>{
@@ -696,14 +845,26 @@ document.addEventListener('submit',async event=>{
  try {
   if(form.id==='login-form'){state.user=await api('/auth/login',{method:'POST',body:b});await refresh();}
   else if(form.id==='operation-delete-form'){const routes={purchase:'purchases',sale:'sales',order:'orders',transaction:'transactions'};await api(`/${routes[form.dataset.kind]}/${form.dataset.id}`,{method:'DELETE'});await refresh();closeModal();toast('Операция удалена');}
-  else if(form.id==='product-form'){for(const key of ['price','cost','stock','sort_order'])if(key in b)b[key]=Number(b[key]);b.images=JSON.parse(b.images);b.flavors=b.flavors.split(/\r?\n/).map(name=>name.trim()).filter(Boolean);b.active=fd.has('active');const id=form.dataset.id;if(id)b.visible=fd.has('visible');await mutate(id?`/products/${id}`:'/products',b,id?'PATCH':'POST',id?'Товар обновлён':'Товар добавлен');closeModal();}
+  else if(form.id==='product-form'){for(const key of ['price','cost','stock','sort_order'])if(key in b)b[key]=Number(b[key]);b.images=JSON.parse(b.images);b.flavors=b.flavors.split(/\r?\n/).map(name=>name.trim()).filter(Boolean);b.active=fd.has('active');const id=form.dataset.id;if(id)b.visible=fd.has('visible');await mutate(id?`/products/${id}`:'/products',b,id?'PATCH':'POST',id?'Товар обновлён':'Товар добавлен');dismissModal();}
   else if(form.id==='delete-category-form'){await api('/categories',{method:'DELETE',body:b});state.category='all';state.selected.clear();await refresh();closeModal();toast('Категория удалена');}
   else if(form.id==='category-order-form'){await mutate('/categories/order',{names:form._categories},'PATCH','Порядок категорий сохранён');closeModal();}
   else if(form.id==='category-form'){await mutate('/categories',b,'POST','Категория добавлена');closeModal();}
   else if(form.id==='customer-balance-form')await saveCustomerBalance(form,b);
   else if(form.id==='customer-form'){const id=form.dataset.id;await mutate(id?`/customers/${id}`:'/customers',b,id?'PATCH':'POST',id?'Клиент обновлён':'Клиент добавлен');closeModal();}
   else if(form.id==='customer-filters-form'){state.customerMinSpent=Number(b.minSpent);state.customerMinOrders=Number(b.minOrders);state.pageNumber=1;closeModal();renderMain();}
-  else if(form.id==='delete-records-form'){for(const id of form.dataset.ids.split(','))await api(`/${form.dataset.kind}/${id}`,{method:'DELETE'});state.selected.clear();state.customerSelected.clear();await refresh();closeModal();toast('Удалено');}
+  else if(form.id==='delete-records-form'){
+   const ids=form.dataset.ids.split(',').map(Number);
+   if(form.dataset.kind==='products'){
+    await api('/products/bulk',{method:'PATCH',body:{ids,action:'delete'}});
+    for(const id of ids)state.selected.delete(id);
+    const route=catalogRoute(location.hash);
+    if(ids.includes(route.id))location.hash=catalogHref({category:route.category});
+   }else{
+    for(const id of ids)await api(`/customers/${id}`,{method:'DELETE'});
+    state.customerSelected.clear();
+   }
+   await refresh();closeModal();toast('Удалено');
+  }
   else if(form.id==='banner-form'){b.active=fd.has('active');const id=form.dataset.id;await mutate(id?`/banners/${id}`:'/banners',b,id?'PATCH':'POST');closeModal();}
   else if(form.id==='order-form'){await mutate(`/orders/${form.dataset.id}`,b);closeModal();}
   else if(form.id==='purchase-form'){
@@ -730,17 +891,19 @@ window.addEventListener('hashchange',event=>{
  const page=pageFromHash();
  const nextPage=nav.some(item=>item[0]===page)?page:'products';
  const moveToCatalog=Boolean(embeddedPhone?.matches&&nextPage==='products');
+ const insideCatalog=moveToCatalog&&state.page==='products';
  if(embeddedAdmin){
   const before=catalogRoute(new URL(event.oldURL).hash);
   const after=catalogRoute(location.hash);
   if(state.page!==nextPage||before.category!==after.category||before.table!==after.table)mobileCatalog.search='';
-  if(before.id!==after.id){
+  if(before.id!==after.id||before.category!==after.category){
    mobileCatalog.tab='options';mobileCatalog.photo=0;
    window.scrollTo(0,0);
   }
  }
- state.page=nextPage;state.query='';state.filter=requestedFilter||'all';requestedFilter=null;state.category='all';
- state.pageNumber=1;state.selected.clear();document.body.classList.remove('nav-open');closeModal();
+ state.page=nextPage;state.query='';state.category='all';
+ if(!insideCatalog){state.filter=requestedFilter||'all';state.selected.clear();}
+ requestedFilter=null;state.pageNumber=1;document.body.classList.remove('nav-open');closeModal();
  if(state.user&&state.data){
   renderShell();
   if(moveToCatalog)$('#main-content h1[tabindex="-1"]')?.focus({preventScroll:true});
@@ -748,7 +911,7 @@ window.addEventListener('hashchange',event=>{
 });
 embeddedPhone?.addEventListener('change',()=>{if(state.user&&state.data)renderMain();});
 document.addEventListener('keydown',event=>{
- if(event.key==='Escape'){closeModal();document.body.classList.remove('nav-open');}
+ if(event.key==='Escape'){dismissModal();document.body.classList.remove('nav-open');}
  const modal=$('.modal');
  if(modal&&event.key==='Tab'){const nodes=$$('button:not([disabled]),a[href],input:not([disabled]),select,textarea,[tabindex="0"]',modal).filter(n=>n.offsetParent!==null);const first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===modal)){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||document.activeElement===modal)){event.preventDefault();first?.focus();}}
  if(event.key==='/'&&!modal&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){event.preventDefault();$('#table-search, #tg-catalog-search')?.focus();}

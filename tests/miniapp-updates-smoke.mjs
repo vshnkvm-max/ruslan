@@ -19,8 +19,8 @@ try {
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto(base);await page.getByLabel('Логин',{exact:true}).fill('admin');await page.getByLabel('Пароль',{exact:true}).fill('updates-test-password');
  await page.locator('#login-form [type=submit]').click();await page.locator('.products-table').waitFor();
- await page.locator('[data-action=edit-product]').first().click();assert.equal(await page.locator('#product-form [name=stock]').count(),0);
- await page.locator('[data-action=close-modal]').last().click();
+ await page.locator('[data-action=open-product]').first().click();await page.locator('[data-action=edit-product]').click();assert.equal(await page.locator('#product-form [name=stock]').count(),0);
+ await page.locator('[data-action=close-modal]').last().click();await page.locator('.catalog-drawer .modal-header button').click();
  const original=await page.evaluate(async()=> (await (await fetch('/api/bootstrap')).json()).categories);
  await page.getByRole('button',{name:'Управление категориями',exact:true}).click();
  await page.getByRole('button',{name:'Опустить '+original[0],exact:true}).click();

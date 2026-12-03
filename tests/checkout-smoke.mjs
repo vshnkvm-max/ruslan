@@ -226,10 +226,12 @@ try {
   assert.equal(db.prepare('SELECT balance FROM customers WHERE telegram_id=97531').get().balance,840);
   await page.bringToFront();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await page.waitForFunction(()=>document.querySelector('#header-balance-value')?.textContent==='840');
   await admin.goto(base+'/#products');
-  await admin.locator('.row-edit[data-action="edit-product"][data-id="1"]').click();
+  await admin.locator('[data-action="open-product"][data-id="1"]').click();
+  await admin.locator('[data-action="edit-product"]').click();
   await admin.locator('#product-flavors').fill('Ягода\nМята\nЦитрус');
   await admin.locator('#product-form [type=submit]').click();
-  await admin.locator('.modal').waitFor({state:'detached'});
+  await admin.locator('.catalog-drawer').waitFor();
+  await admin.locator('.catalog-drawer .modal-header button').click();
 
   await admin.setViewportSize({width:1280,height:900});
   const selectPurchaseProduct=async()=>{

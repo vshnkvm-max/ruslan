@@ -133,6 +133,29 @@ test('outbox survives delivery failure and resumes from each confirmed message w
   assert.ok(notification.delivered_at); assert.deepEqual(sent.filter(text => text.startsWith('part ')).map(text => text.split('\n')[0]), ['part one', 'part two']);
 });
 
+test('hiding a variant preserves stock and blocks it in the public catalog and in a stale cart', async () => {
+  const id = product(5);
+  app.db.prepare('UPDATE products SET flavors=?,flavor_details=? WHERE id=?').run(
+    JSON.stringify(['Белый','Зелёный']),
+    JSON.stringify({tracked:true,options:[{name:'Белый',stock:3,markup:0},{name:'Зелёный',stock:2,markup:0}]}),
+    id
+  );
+  const visibility = (name,visible) => request(`/products/${id}/flavor-visibility`,'PATCH',{name,visible},true);
+  const publicProduct = async () => (await request('/storefront','GET')).data.products.find(p=>p.id===id);
+  assert.equal((await visibility('Белый',false)).status,200);
+  assert.deepEqual((await publicProduct()).flavors,['Зелёный']);
+  assert.equal((await publicProduct()).stock,2);
+  const body = bodyFor(id,1);
+  body.items[0].flavor='Белый';
+  assert.equal((await request('/storefront/orders','POST',body)).status,409);
+  assert.equal(stock(id),5);
+  assert.equal((await visibility('Зелёный',false)).status,200);
+  assert.equal(await publicProduct(),undefined);
+  assert.equal((await visibility('Белый',true)).status,200);
+  assert.deepEqual((await publicProduct()).flavors,['Белый']);
+  assert.equal((await publicProduct()).stock,3);
+});
+
 test('configured flavors reserve shared stock and remain in the order after the catalog changes', async () => {
   const id = product(3);
   const edit = {name:'Товар',category:'',price:200,cost:50,active:true,description:'',flavors:[' Мята ','Ягода']};

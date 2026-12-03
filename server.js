@@ -205,8 +205,9 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
         if(path==='/api/storefront'&&method==='GET') {
           const shop=getSettings('shop');
           delete shop.managerTelegramId;
-          const catalog=productImages.serializeAll(db.prepare('SELECT id,name,sku,category,price,stock,image,description,short_description,image_fit,flavors,flavor_details FROM products WHERE active=1 AND visible=1 AND stock>0 AND deleted=0 ORDER BY sort_order,id DESC').all(),true);
-          return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:orderCashbackPercent,metro_delivery_fee:orderMetroDeliveryFee,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog.map(serializeProductFlavors),banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
+          const catalog=productImages.serializeAll(db.prepare('SELECT id,name,sku,category,price,stock,image,description,short_description,image_fit,flavors,flavor_details FROM products WHERE active=1 AND visible=1 AND stock>0 AND deleted=0 ORDER BY sort_order,id DESC').all(),true)
+            .map(product=>serializeProductFlavors(product,{storefront:true})).filter(Boolean);
+          return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:orderCashbackPercent,metro_delivery_fee:orderMetroDeliveryFee,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog,banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
         }
         if(path==='/api/storefront/referrals'&&method==='POST')return json(res,200,referrals.view(await body(req)));
         if(path==='/api/storefront/reviews'&&method==='GET'){
@@ -312,7 +313,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           const device=orderPush.subscribe(session.admin_id,subscription);
           return json(res,200,{ok:true},{'Set-Cookie':pushCookie(device,365*86400)});
         }
-        if(path==='/api/bootstrap'&&method==='GET') return json(res,200,{...bootstrap(),user:{username:session.username,csrf:session.csrf}});
+        if(path==='/api/bootstrap'&&method==='GET') return json(res,200,{...bootstrap(),cashback_percent:orderCashbackPercent,user:{username:session.username,csrf:session.csrf}});
         if(path==='/api/images'&&method==='POST') return json(res,201,{image:productImages.upload((await body(req)).image)});
         const customerBalance=path.match(/^\/api\/customers\/(\d+)\/balance$/);
         if(customerBalance){
@@ -320,6 +321,32 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           if(method==='GET')return json(res,200,customerBalances.read(id));
           if(method==='PATCH')return json(res,200,customerBalances.set(id,await body(req),session.admin_id));
           fail(405,'Метод не поддерживается.');
+        }
+        if(path==='/api/products/bulk'&&method==='PATCH'){
+          const {ids,action}=await body(req);
+          if(!Array.isArray(ids)||!ids.length||ids.some(id=>!Number.isSafeInteger(id)||id<1)){
+            fail(400,'Выберите товары.');
+          }
+          choice(action,['archive','restore','hide','delete']);
+          const assignment={archive:'active=0',restore:'active=1',hide:'visible=0',delete:'deleted=1'}[action];
+          const result=db.prepare(`UPDATE products SET ${assignment} WHERE deleted=0 AND id IN (SELECT value FROM json_each(?))`)
+            .run(JSON.stringify(ids));
+          return json(res,200,{updated:result.changes});
+        }
+        const flavorVisibility=path.match(/^\/api\/products\/(\d+)\/flavor-visibility$/);
+        if(flavorVisibility&&method==='PATCH'){
+          const {name,visible}=await body(req);
+          const id=Number(flavorVisibility[1]),variant=flavorName(name,str,fail);
+          bool(visible);
+          const saved=db.prepare('SELECT stock,flavors,flavor_details FROM products WHERE id=? AND deleted=0').get(id);
+          if(!saved)fail(404,'Товар не найден.');
+          const inventory=readProductFlavors(saved);
+          const option=inventory.flavors.get(variant);
+          if(!option)fail(404,'Опция не найдена.');
+          if(visible)delete option.visible;
+          else option.visible=false;
+          writeProductFlavors(db,id,inventory);
+          return json(res,200,{ok:true});
         }
         const match=path.match(/^\/api\/(products|customers|orders|reviews|banners)\/(\d+)$/);
         if(match) {

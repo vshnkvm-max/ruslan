@@ -38,10 +38,10 @@ try{
   for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){const i=(y*canvas.width+x)*4;if(y<canvas.height/3&&data[i]>180&&data[i+1]<90&&data[i+2]<90)top=true;if(y>canvas.height*2/3&&data[i]<90&&data[i+1]>120&&data[i+2]<100)bottom=true;}
   return top&&bottom;
  });assert.equal(preserved,true,'both end markers remain in the prepared device photo');await mini.locator('.product-close').tap();
- async function setMode(mode){await page.locator('.row-edit[data-action=edit-product][data-id="1"]').click();await page.getByLabel('Отображение фото',{exact:true}).selectOption(mode);await page.locator('#product-form [type=submit]').click();await page.locator('.modal').waitFor({state:'detached'});assert.equal(db.prepare('SELECT image_fit FROM products WHERE id=1').get().image_fit,mode);await load();}
+ async function setMode(mode){await page.locator('[data-action=open-product][data-id="1"]').click();await page.locator('[data-action=edit-product]').click();await page.getByLabel('Отображение фото',{exact:true}).selectOption(mode);await page.locator('#product-form [type=submit]').click();await page.locator('.catalog-drawer').waitFor();await page.locator('.catalog-drawer .modal-header button').click();assert.equal(db.prepare('SELECT image_fit FROM products WHERE id=1').get().image_fit,mode);await load();}
  await setMode('cover');assert.equal(await fit(1),'cover','manual fill is persisted and applied');
  await setMode('contain');assert.equal(await fit(1),'contain','manual full-product fitting is persisted and applied');
- await page.reload();await page.locator('.products-table').waitFor();await page.locator('.row-edit[data-action=edit-product][data-id="1"]').click();assert.equal(await page.getByLabel('Отображение фото',{exact:true}).inputValue(),'contain');await page.locator('[data-action=close-modal]').last().click();
+ await page.reload();await page.locator('.products-table').waitFor();await page.locator('[data-action=open-product][data-id="1"]').click();await page.locator('[data-action=edit-product]').click();assert.equal(await page.getByLabel('Отображение фото',{exact:true}).inputValue(),'contain');await page.locator('[data-action=close-modal]').last().click();await page.locator('.catalog-drawer .modal-header button').click();
  await setMode('auto');assert.equal(await fit(1),'contain');assert.equal(await fit(2),'cover');assert.deepEqual(errors,[]);
  console.log('PASS: auto fitting preserves narrow devices, fills posters, and manual modes persist through the admin and storefront');
  await mobile.close();await admin.close();
