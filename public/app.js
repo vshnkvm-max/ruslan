@@ -1,5 +1,6 @@
 import { inventoryReport, periods, reportToday } from './admin-report.js';
 import { statisticsChart, stockVariants } from './admin-report-view.js';
+import { catalogRoute, renderCatalog, renderCatalogResults } from './admin-catalog-view.js';
 
 const $ = (selector, root=document) => root.querySelector(selector);
 const e = value => String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
@@ -9,6 +10,7 @@ const customerBadge=c=>`<span class="badge ${c.banned?'cancelled':c.status==='pe
 const date = value => new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'short',year:'numeric'}).format(new Date(value));
 const formatMeetingDate = value => value ? value.split('-').reverse().join('.') : '—';
 const embeddedAdmin=/^\/admin-miniapp\/?$/.test(location.pathname);
+const embeddedPhone=embeddedAdmin?window.matchMedia('(max-width: 760px)'):null;
 const sessionKey='admin-miniapp-session';
 let embeddedSession='';
 function setEmbeddedSession(value) {
@@ -89,6 +91,7 @@ const paths={
  search:'M21 21l-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
  plus:'M12 5v14 M5 12h14', arrow:'M7 17 17 7 M7 7h10v10', down:'m6 9 6 6 6-6',
  chevron:'m9 5 7 7-7 7', check:'m5 12 4 4L19 6', close:'m6 6 12 12 M6 18 18 6',
+ back:'M20 12H4 M10 6l-6 6 6 6', folder:'M3 6h7l2 3h9v10H3z', more:'M5 12h1m5 0h1m5 0h1',
  filter:'M4 7h16 M7 12h10 M10 17h4', download:'M12 3v12 m-5-5 5 5 5-5 M4 17v4h16v-4',
  eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
  bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',
@@ -99,6 +102,7 @@ const paths={
  help:'M9 9a3 3 0 1 1 5 2c-2 1-2 2-2 3 M12 17h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'
 };
 const icon=(name,cls='')=>`<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.box}"/></svg>`;
+const catalogHelpers={icon,artwork};
 function artwork(value,large=false) {
  if(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(value||'')||/^\/api\/images\/[a-f0-9-]{36}$/.test(value||''))return `<img class="product-photo ${large?'large':''}" ${adminMediaSource(value)} alt="Фото товара" loading="lazy" decoding="async">`;
  return `<span class="photo-placeholder" aria-label="Нет фотографии">${icon('box')}</span>`;
@@ -133,6 +137,8 @@ function orderTelegramContact(order) {
 }
 const statusLabels={new:'Новый',accepted:'В работе',completed:'Выполнен',cancelled:'Отменён',pending:'На модерации',published:'Опубликован',hidden:'Скрыт'};
 let state={user:null,data:null,page:'products',query:'',filter:'all',category:'all',pageNumber:1,selected:new Set(),customerSelected:new Set(),customerMinSpent:0,customerMinOrders:0,productSort:'manual',contentTab:'info'};
+const mobileCatalog={search:'',tab:'options',photo:0};
+const pageFromHash=()=>embeddedAdmin&&/^#products\?/.test(location.hash)?'products':location.hash.slice(1);
 let previousFocus=null;
 let lastRenderedPage=null;
 let requestedFilter=null;
@@ -212,7 +218,16 @@ function renderShell(){
  void enableOrderPush();
  const d=state.data;const pending=d.orders.filter(o=>o.status==='new').length;
  $('#app').innerHTML=`<div class="app-layout"><div class="sidebar-backdrop" data-action="close-nav"></div><aside class="sidebar"><div class="brand inventory-brand">${icon('box')}<span>Учет товара</span></div><button class="button primary create-document" data-action="create-document">${icon('plus')}Создать документ</button><div class="store-card"><span class="store-avatar">${icon('bag')}</span><div><strong>${e(d.shop.name||'Магазин')}</strong><small><span class="small-dot"></span> Управление магазином</small></div></div><div class="nav-heading">Категории</div><nav aria-label="Главное меню">${nav.map(([key,ico,label],i)=>`${key==='referrals'?'<div class="nav-heading growth-label">НАСТРОЙКИ</div>':''}<a href="#${key}" class="nav-item ${state.page===key?'active':''}" ${state.page===key?'aria-current="page"':''}>${icon(ico)}<span>${label}</span>${key==='orders'&&pending?`<b>${pending}</b>`:''}${key==='reviews'&&d.reviews.some(r=>r.status==='pending')?'<i class="nav-dot"></i>':''}</a>`).join('')}</nav><div class="sidebar-bottom"><button class="account" data-action="account"><span class="avatar admin-avatar">А</span><span><strong>${e(state.user.username)}</strong><small>Администратор</small></span>${icon('down')}</button></div></aside><div class="workspace"><header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" data-action="open-nav" aria-label="Открыть меню">${icon('menu')}</button><span class="header-section">${e(nav.find(n=>n[0]===state.page)?.[2]||'Настройки')}</span></div><div class="topbar-actions"><button class="icon-button notification" data-action="notifications" aria-label="Новые заказы">${icon('bell')}${pending?'<i></i>':''}</button><span class="topbar-divider"></span><button class="avatar small-avatar" data-action="account" aria-label="Аккаунт администратора">${icon('users')}</button><button class="header-account" data-action="account">Администратор ${icon('down')}</button></div></header><main id="main-content" tabindex="-1"></main></div></div>`;
+ if(embeddedAdmin)$('#app .workspace').insertAdjacentHTML('beforeend',embeddedNav());
  renderMain();
+}
+function embeddedNav(){
+ const link=(key,label,glyph)=>`<a href="#${key}" ${state.page===key?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span></a>`;
+ return `<nav class="tg-admin-nav" aria-label="Быстрые разделы">
+  ${link('statistics','Аналитика','chart')}${link('products','Товары','box')}
+  ${link('orders','Заказы','bag')}
+  <button type="button" data-action="open-nav">${icon('more')}<span>Ещё</span></button>
+ </nav>`;
 }
 function pageHeading(title,actions='') {return `<div class="page-heading"><h1>${e(title)}</h1><div class="heading-actions">${actions}</div></div>`;}
 function metric(label,value,ico,note,cls='') {return `<div class="metric ${cls}"><div class="metric-top"><span>${label}</span><span class="metric-icon">${icon(ico)}</span></div><div class="metric-value">${value}</div><div class="metric-note">${note}</div></div>`;}
@@ -225,7 +240,11 @@ function paginate(rows,unit='записей',size=10) {
 }
 function renderMain(){
  const renderers={statistics:renderStatistics,products:renderProducts,customers:renderCustomers,orders:renderOrders,finance:renderFinance,reviews:renderReviews,referrals:renderReferrals,content:renderContent};
- $('#main-content').innerHTML=(renderers[state.page]||renderProducts)();
+ const catalog=state.page==='products'&&embeddedPhone?.matches;
+ const route=catalogRoute(location.hash);
+ const main=$('#main-content');
+ main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,mobileCatalog,catalogHelpers):(renderers[state.page]||renderProducts)();
+ if(catalog&&route.table)main.insertAdjacentHTML('afterbegin','<div class="tg-catalog-return"><a class="tg-catalog-back" href="#products">'+icon('back')+'К категориям</a></div>');
  $('#main-content').classList.toggle('page-arrival',lastRenderedPage!==state.page);lastRenderedPage=state.page;
 }
 function customerMetrics(){const d=state.data;return (()=>{const all=d.customers;return `<section class="statistics-group"><h2>Клиенты</h2><section class="metrics-grid">${metric('Клиентов',all.length,'users','В базе магазина')}${metric('Совершили покупки',all.filter(c=>c.spent>0).length,'bag','Есть выполненные заказы')}${metric('Покупки клиентов',money(all.reduce((s,c)=>s+c.spent,0)),'wallet','За всё время')}</section></section>`;})();}
@@ -522,6 +541,14 @@ document.addEventListener('click',async event=>{
   else if(action==='remove-banner-photo'){$('#banner-form [name=image]').value='';$('#banner-photo-file').value='';$('#banner-photo-preview').innerHTML=artwork('');}
   else if(action==='toggle-password'){const input=$('input[name=password]');const show=input.type==='password';input.type=show?'text':'password';el.setAttribute('aria-label',show?'Скрыть пароль':'Показать пароль');}
   else if(action==='filter'){state.filter=value;state.pageNumber=1;renderMain();}
+  else if(action==='catalog-product-tab'){
+   mobileCatalog.tab=value;renderMain();
+   $('#main-content [data-value="'+value+'"]')?.focus({preventScroll:true});
+  }
+  else if(action==='catalog-photo'){
+   mobileCatalog.photo+=Number(el.dataset.step);renderMain();
+   $('.tg-photo-controls button:not([disabled])')?.focus({preventScroll:true});
+  }
   else if(action==='page'||action==='page-next'||action==='page-prev'){state.pageNumber=action==='page'?Number(value):state.pageNumber+(action==='page-next'?1:-1);renderMain();}
   else if(action==='add-product'||action==='edit-product')productModal(id);
   else if(action==='create-document')openModal('Создать документ','Выберите действие.',`<div class="document-actions">${button('document-sale','Продажа','bag','secondary')}${button('document-purchase','Закупка','box','secondary')}${button('document-writeoff','Списание','trash','secondary')}</div>`);
@@ -622,6 +649,10 @@ document.addEventListener('input',event=>{
  }
  if(event.target.matches('.description-editor textarea'))event.target.closest('.description-editor').querySelector('.description-preview').innerHTML=formattedDescription(event.target.value);
  if(event.target.id==='table-search'){const position=event.target.selectionStart;state.query=event.target.value;state.pageNumber=1;renderMain();const input=$('#table-search');input.focus();try{input.setSelectionRange(position,position);}catch{}}
+ if(event.target.id==='tg-catalog-search'){
+  mobileCatalog.search=event.target.value;
+  $('#tg-catalog-results').innerHTML=renderCatalogResults(state.data,catalogRoute(location.hash),mobileCatalog.search,catalogHelpers);
+ }
 });
 document.addEventListener('change',async event=>{
  const el=event.target;
@@ -695,15 +726,35 @@ document.addEventListener('submit',async event=>{
  }catch(error){if(errorNode&&errorNode.isConnected)errorNode.textContent=error.message;else toast(error.message,true);}
  finally{submit.disabled=false;submit.innerHTML=submitHTML;form.removeAttribute('aria-busy');}
 });
-window.addEventListener('hashchange',()=>{const page=location.hash.slice(1);state.page=nav.some(n=>n[0]===page)?page:'products';state.query='';state.filter=requestedFilter||'all';requestedFilter=null;state.category='all';state.pageNumber=1;state.selected.clear();document.body.classList.remove('nav-open');closeModal();if(state.user&&state.data)renderShell();});
+window.addEventListener('hashchange',event=>{
+ const page=pageFromHash();
+ const nextPage=nav.some(item=>item[0]===page)?page:'products';
+ const moveToCatalog=Boolean(embeddedPhone?.matches&&nextPage==='products');
+ if(embeddedAdmin){
+  const before=catalogRoute(new URL(event.oldURL).hash);
+  const after=catalogRoute(location.hash);
+  if(state.page!==nextPage||before.category!==after.category||before.table!==after.table)mobileCatalog.search='';
+  if(before.id!==after.id){
+   mobileCatalog.tab='options';mobileCatalog.photo=0;
+   window.scrollTo(0,0);
+  }
+ }
+ state.page=nextPage;state.query='';state.filter=requestedFilter||'all';requestedFilter=null;state.category='all';
+ state.pageNumber=1;state.selected.clear();document.body.classList.remove('nav-open');closeModal();
+ if(state.user&&state.data){
+  renderShell();
+  if(moveToCatalog)$('#main-content h1[tabindex="-1"]')?.focus({preventScroll:true});
+ }
+});
+embeddedPhone?.addEventListener('change',()=>{if(state.user&&state.data)renderMain();});
 document.addEventListener('keydown',event=>{
  if(event.key==='Escape'){closeModal();document.body.classList.remove('nav-open');}
  const modal=$('.modal');
  if(modal&&event.key==='Tab'){const nodes=$$('button:not([disabled]),a[href],input:not([disabled]),select,textarea,[tabindex="0"]',modal).filter(n=>n.offsetParent!==null);const first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===modal)){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||document.activeElement===modal)){event.preventDefault();first?.focus();}}
- if(event.key==='/'&&!modal&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){event.preventDefault();$('#table-search')?.focus();}
+ if(event.key==='/'&&!modal&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){event.preventDefault();$('#table-search, #tg-catalog-search')?.focus();}
 });
 async function init(){
- state.page=location.hash.slice(1)||'products';if(!nav.some(n=>n[0]===state.page))state.page='products';
+ state.page=pageFromHash()||'products';if(!nav.some(n=>n[0]===state.page))state.page='products';
  try{state.data=await api('/bootstrap');state.user=state.data.user;renderShell();}
  catch(error){if(error.status===401)renderLogin();else $('#app').innerHTML=`<div class="initial-loading"><h2>Не удалось загрузить магазин</h2><p>${e(error.message)}</p><button class="button primary" data-action="reload">Повторить</button></div>`;}
 }
