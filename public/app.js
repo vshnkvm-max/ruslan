@@ -244,9 +244,7 @@ function renderMain(){
  const catalog=state.page==='products'&&embeddedPhone?.matches;
  const route=catalogRoute(location.hash);
  const main=$('#main-content');
- main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,{...mobileCatalog,filter:state.filter},catalogHelpers,{
-  actions:productActionsButton(),status:productStatusFilter(true)
- }):(renderers[state.page]||renderProducts)();
+ main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,{...mobileCatalog,filter:state.filter},catalogHelpers,productActionsButton()):(renderers[state.page]||renderProducts)();
  if(state.page==='products')updateProductSelection();
  if(catalog&&route.table)main.insertAdjacentHTML('afterbegin','<div class="tg-catalog-return"><a class="tg-catalog-back" href="#products">'+icon('back')+'К категориям</a></div>');
  $('#main-content').classList.toggle('page-arrival',lastRenderedPage!==state.page);lastRenderedPage=state.page;
@@ -276,11 +274,16 @@ function productActionsButton() {
  return `<button type="button" class="button secondary catalog-actions-button" data-action="product-actions" aria-haspopup="dialog">
   Действия<span class="catalog-selection-count" hidden></span>${icon('down')}</button>`;
 }
-function productStatusFilter(phone=false) {
+function productStatusFilter() {
  const options=[['all','Товары в работе'],['low','Заканчиваются'],['out','Нет в наличии'],['archived','Архив']];
  return `<select id="product-status-filter" class="compact-select" aria-label="Статус товаров">${options
-  .filter(([key])=>!phone||key==='all'||key==='archived')
   .map(([key,label])=>`<option value="${key}" ${state.filter===key?'selected':''}>${label}</option>`).join('')}</select>`;
+}
+function setProductStatus(value){
+ state.filter=value;
+ state.selected.clear();
+ state.pageNumber=1;
+ renderMain();
 }
 function updateProductSelection(){
  const inputs=$$('[data-select]');
@@ -653,6 +656,10 @@ document.addEventListener('click',async event=>{
   else if(action==='remove-banner-photo'){$('#banner-form [name=image]').value='';$('#banner-photo-file').value='';$('#banner-photo-preview').innerHTML=artwork('');}
   else if(action==='toggle-password'){const input=$('input[name=password]');const show=input.type==='password';input.type=show?'text':'password';el.setAttribute('aria-label',show?'Скрыть пароль':'Показать пароль');}
   else if(action==='filter'){state.filter=value;state.pageNumber=1;renderMain();}
+  else if(action==='catalog-status'&&value!==state.filter){
+   setProductStatus(value);
+   $(`[data-action="catalog-status"][data-value="${value}"]`)?.focus({preventScroll:true});
+  }
   else if(action==='open-product')openProductCard(id);
   else if(action==='catalog-product-tab'){
    (productCard||mobileCatalog).tab=value;redrawProductCard();
@@ -825,7 +832,8 @@ document.addEventListener('change',async event=>{
   finally {submit.disabled=false;}
  }
  if(el.dataset.productOrder){el.disabled=true;try{const n=Number(el.value);if(!Number.isSafeInteger(n)||n<0||n>1000000)throw new Error('Сортировка: целое число от 0 до 1000000.');await mutate(`/products/${el.dataset.productOrder}`,{sort_order:n});}catch(err){toast(err.message,true);renderMain();}finally{el.disabled=false;}}
- if(el.id==='product-status-filter'||el.id==='customer-status-filter'){if(el.id==='product-status-filter')state.selected.clear();state.filter=el.value;state.pageNumber=1;renderMain();}
+ if(el.id==='product-status-filter')setProductStatus(el.value);
+ if(el.id==='customer-status-filter'){state.filter=el.value;state.pageNumber=1;renderMain();}
  if(el.dataset.customerSelect){el.checked?state.customerSelected.add(Number(el.dataset.customerSelect)):state.customerSelected.delete(Number(el.dataset.customerSelect));renderMain();}
  if(el.id==='select-all-customers'){$$('[data-customer-select]').forEach(input=>el.checked?state.customerSelected.add(Number(input.dataset.customerSelect)):state.customerSelected.delete(Number(input.dataset.customerSelect)));renderMain();}
  if(el.dataset.select||el.id==='select-all'){

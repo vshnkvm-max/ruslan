@@ -55,10 +55,14 @@ export function renderCatalogResults(data,route,view,{icon,artwork,selection}) {
   }
   const products=available.filter(product=>(route.category===null||product.category===route.category)&&
     (!query||[product.name,product.sku,product.category].some(value=>(value??'').toLocaleLowerCase('ru').includes(query))));
-  if(!products.length)return `<p class="tg-catalog-empty">${query?'По этому запросу ничего не найдено.':'В категории пока нет товаров.'}</p>`;
-  return `<label class="tg-select-all"><input type="checkbox" id="select-all" aria-label="Выбрать товары в списке">Выбрать все</label>
+  if(!products.length){
+    const message=query?'По этому запросу ничего не найдено.':view.filter==='archived'?'В архиве пока пусто.':'В категории пока нет товаров.';
+    return `<p class="tg-catalog-empty">${message}</p>`;
+  }
+  const checkmark=`<span class="tg-catalog-check" aria-hidden="true">${icon('check')}</span>`;
+  return `<label class="tg-select-all"><input type="checkbox" id="select-all">${checkmark}Выбрать все</label>
     <ul class="tg-catalog-products" aria-label="Товары">${products.map(product=>`
-    <li><label class="tg-select-product">${selection(product)}</label><a class="tg-catalog-row" href="${e(catalogHref({category:route.category,id:product.id}))}">
+    <li><label class="tg-select-product">${selection(product)}${checkmark}</label><a class="tg-catalog-row" href="${e(catalogHref({category:route.category,id:product.id}))}">
       <span class="tg-catalog-thumbnail">${artwork(product.image)}</span>
       <span class="tg-catalog-label"><strong>${e(product.name)}</strong><small>${currency(product.price)}${!product.active?' · В архиве':!product.visible?' · Скрыт':''}</small></span>
       <span class="tg-catalog-stock ${product.stock?'':'out'}">${units(product.stock)} шт.</span>
@@ -143,7 +147,7 @@ export function renderProductDetails(data,product,view,{icon,artwork},showHeadin
     ${view.tab==='history'?renderHistory(data,product.id):view.tab==='reviews'?renderReviews(data,product):renderOptions(product,{icon})}`;
 }
 
-export function renderCatalog(data,route,view,helpers,controls) {
+export function renderCatalog(data,route,view,helpers,actions) {
   const {icon}=helpers;
   const product=route.id&&data.products.find(item=>item.id===route.id);
   if(product)return `<section class="tg-product">
@@ -154,10 +158,13 @@ export function renderCatalog(data,route,view,helpers,controls) {
     ${route.category!==null?`<a class="tg-catalog-back" href="#products">${icon('back')}Категории</a>`:''}
     <h1 tabindex="-1">${route.category===null?'Товары':e(categoryName(route.category))}</h1>
     <div class="tg-catalog-toolbar">
-      <div class="tg-catalog-search">${icon('search')}<input type="search" id="tg-catalog-search" value="${e(view.search)}" placeholder="Название или артикул" aria-label="Поиск товаров"></div>
-      ${controls.actions}
+      <div class="tg-catalog-search">${icon('search')}<input type="search" id="tg-catalog-search" value="${e(view.search)}" placeholder="Поиск" aria-label="Поиск товаров"></div>
+      ${actions}
     </div>
-    ${controls.status}
+    <div class="tg-catalog-status" role="group" aria-label="Статус товаров">
+      <button type="button" data-action="catalog-status" data-value="all" aria-pressed="${view.filter!=='archived'}">В работе</button>
+      <button type="button" data-action="catalog-status" data-value="archived" aria-pressed="${view.filter==='archived'}">Архив</button>
+    </div>
     <div id="tg-catalog-results">${renderCatalogResults(data,route,view,helpers)}</div>
   </section>`;
 }
