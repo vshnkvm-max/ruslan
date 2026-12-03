@@ -91,7 +91,7 @@ const paths={
  search:'M21 21l-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
  plus:'M12 5v14 M5 12h14', arrow:'M7 17 17 7 M7 7h10v10', down:'m6 9 6 6 6-6',
  chevron:'m9 5 7 7-7 7', check:'m5 12 4 4L19 6', close:'m6 6 12 12 M6 18 18 6',
- back:'M20 12H4 M10 6l-6 6 6 6', folder:'M3 6h7l2 3h9v10H3z',
+ back:'M20 12H4 M10 6l-6 6 6 6', folder:'M3 6h7l2 3h9v10H3z', more:'M5 12h1m5 0h1m5 0h1',
  filter:'M4 7h16 M7 12h10 M10 17h4', download:'M12 3v12 m-5-5 5 5 5-5 M4 17v4h16v-4',
  eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
  bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',
@@ -228,6 +228,7 @@ function embeddedNav(){
   ${link('statistics','Аналитика','chart')}${link('products','Товары','box')}
   <button type="button" class="tg-admin-create" data-action="create-document" aria-label="Создать документ" aria-haspopup="dialog">${icon('plus')}</button>
   ${link('orders','Заказы','bag')}
+  <button type="button" data-action="open-nav">${icon('more')}<span>Ещё</span></button>
  </nav>`;
 }
 function pageHeading(title,actions='') {return `<div class="page-heading"><h1>${e(title)}</h1><div class="heading-actions">${actions}</div></div>`;}

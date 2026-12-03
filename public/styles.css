@@ -658,14 +658,14 @@ body {
     inset: auto 0 0;
     z-index: 19;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) clamp(52px, 16.4vw, 64px) minmax(0, 2fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr)) clamp(52px, 16.4vw, 64px) repeat(2, minmax(0, 1fr));
     align-items: center;
     min-height: calc(60px + var(--tg-nav-safe));
     padding: 5px var(--phone-right) calc(5px + var(--tg-nav-safe)) var(--phone-left);
     border-top: 1px solid var(--line);
     background: var(--surface);
   }
-  .tg-admin-nav > a {
+  .tg-admin-nav > :is(a, button:not(.tg-admin-create)) {
     display: grid;
     justify-items: center;
     align-content: center;
@@ -678,8 +678,7 @@ body {
     font-weight: 600;
     text-decoration: none;
   }
-  .tg-admin-nav > a:last-child { justify-self: center; width: min(100%, 112px); }
-  .tg-admin-nav > a .icon { width: 21px; height: 21px; }
+  .tg-admin-nav .icon { width: 21px; height: 21px; }
   .tg-admin-nav > :is(a,button):focus-visible {
     outline: 2px solid var(--catalog-accent);
     outline-offset: 2px;
