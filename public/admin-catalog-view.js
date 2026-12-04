@@ -62,7 +62,7 @@ export function renderCatalogResults(data,route,view,{icon,artwork,selection}) {
   const checkmark=`<span class="tg-catalog-check" aria-hidden="true">${icon('check')}</span>`;
   return `<label class="tg-select-all"><input type="checkbox" id="select-all">${checkmark}Выбрать все</label>
     <ul class="tg-catalog-products" aria-label="Товары">${products.map(product=>`
-    <li><label class="tg-select-product">${selection(product)}${checkmark}</label><a class="tg-catalog-row" href="${e(catalogHref({category:route.category,id:product.id}))}">
+    <li><label class="tg-select-row">${selection(product)}${checkmark}</label><a class="tg-catalog-row" href="${e(catalogHref({category:route.category,id:product.id}))}">
       <span class="tg-catalog-thumbnail">${artwork(product.image)}</span>
       <span class="tg-catalog-label"><strong>${e(product.name)}</strong><small>${currency(product.price)}${!product.active?' · В архиве':!product.visible?' · Скрыт':''}</small></span>
       <span class="tg-catalog-stock ${product.stock?'':'out'}">${units(product.stock)} шт.</span>

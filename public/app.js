@@ -247,10 +247,21 @@ function renderMain(){
  const main=$('#main-content');
  main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,{...mobileCatalog,filter:state.filter},catalogHelpers,productActionsButton()):(renderers[state.page]||renderProducts)();
  if(state.page==='products')updateProductSelection();
+ if(state.page==='customers')updateMobileCustomerSelection();
  if(catalog&&route.table)main.insertAdjacentHTML('afterbegin','<div class="tg-catalog-return"><a class="tg-catalog-back" href="#products">'+icon('back')+'К категориям</a></div>');
  $('#main-content').classList.toggle('page-arrival',lastRenderedPage!==state.page);lastRenderedPage=state.page;
 }
-function customerMetrics(){const d=state.data;return (()=>{const all=d.customers;return `<section class="statistics-group"><h2>Клиенты</h2><section class="metrics-grid">${metric('Клиентов',all.length,'users','В базе магазина')}${metric('Совершили покупки',all.filter(c=>c.spent>0).length,'bag','Есть выполненные заказы')}${metric('Покупки клиентов',money(all.reduce((s,c)=>s+c.spent,0)),'wallet','За всё время')}</section></section>`;})();}
+function customerTotals(customers){
+ return {
+  buyers:customers.filter(customer=>customer.spent>0).length,
+  spent:customers.reduce((sum,customer)=>sum+customer.spent,0)
+ };
+}
+function customerMetrics(){
+ const customers=state.data.customers;
+ const {buyers,spent}=customerTotals(customers);
+ return `<section class="statistics-group"><h2>Клиенты</h2><section class="metrics-grid">${metric('Клиентов',customers.length,'users','В базе магазина')}${metric('Совершили покупки',buyers,'bag','Есть выполненные заказы')}${metric('Покупки клиентов',money(spent),'wallet','За всё время')}</section></section>`;
+}
 function referralMetrics(){const d=state.data;return (()=>{const refs=d.referrals;return `<section class="statistics-group"><h2>Реферальная программа</h2><section class="metrics-grid">${metric('Приглашено клиентов',refs.length,'users','По реферальным кодам')}${metric('Подтверждено покупок',refs.filter(r=>r.rewarded).length,'check','Покупки приглашённых клиентов')}${metric('Начислено',money(refs.reduce((sum,row)=>sum+row.reward_amount,0)),'gift','Бонусные рубли за рекомендации')}</section></section>`;})();}
 function renderStatistics(){
  const d=state.data,period=state.statisticsPeriod||'month';
@@ -344,9 +355,77 @@ function renderProducts(){
  </section>`;
 }
 function customerRows(){return filtered(state.data.customers,['name','phone','id','username','city']).filter(c=>(state.filter==='all'||(c.banned?'banned':c.status)===state.filter)&&c.spent>=state.customerMinSpent&&c.orders_count>=state.customerMinOrders);}
+const customerStatuses=[['all','Все клиенты'],['active','Активные'],['pending','В ожидании'],['banned','Заблокированные']];
+function customerSelection(customer){
+ return `<input type="checkbox" data-customer-select="${customer.id}" aria-label="Выбрать клиента ${e(customer.name)}" ${state.customerSelected.has(customer.id)?'checked':''}>`;
+}
+function mobileCustomerCard(customer){
+ const id=customer.id;
+ return `<li class="tg-customer-card">
+  <label class="tg-select-row">${customerSelection(customer)}<span class="tg-catalog-check" aria-hidden="true">${icon('check')}</span></label>
+  <button type="button" class="tg-customer-open" data-action="customer-detail" data-id="${id}" aria-haspopup="dialog">
+   <span class="avatar" aria-hidden="true">${e(customer.name[0])}</span>
+   <span class="tg-customer-name">
+    <strong>${e(customer.name)}</strong>
+    <small>ID ${String(id).padStart(5,'0')}</small>
+   </span>
+   ${icon('chevron')}
+  </button>
+  <div class="tg-customer-meta">
+   ${customerBadge(customer)}
+   <button type="button" class="tg-customer-balance" data-action="customer-balance" data-id="${id}" aria-label="Изменить баланс клиента ${e(customer.name)}">
+    <small>Баланс</small><strong>${money(customer.balance??0)}</strong>
+   </button>
+  </div>
+ </li>`;
+}
+function renderMobileCustomers(customers,{rows,footer}){
+ const {buyers,spent}=customerTotals(customers);
+ const hasResults=rows.length>0;
+ const hasFilters=state.filter!=='all'||state.customerMinSpent||state.customerMinOrders;
+ return `<section class="tg-customers">
+  <header class="tg-customers-heading">
+   <h1>Клиенты</h1>
+   <div>
+    <button type="button" class="button secondary" data-action="export" aria-label="Экспорт клиентов">${icon('download')}</button>
+    ${button('add-customer','Добавить','plus','primary','aria-label="Добавить клиента"')}
+   </div>
+  </header>
+  <dl class="tg-customer-totals" aria-label="Сводка по клиентам">
+   <div><dt>Всего</dt><dd>${customers.length}</dd></div>
+   <div><dt>С покупками</dt><dd>${buyers}</dd></div>
+   <div class="tg-customer-spent"><dt>Покупки за всё время</dt><dd>${money(spent)}</dd></div>
+  </dl>
+  <div class="tg-customers-toolbar">
+   <div class="tg-catalog-search">${icon('search')}<input id="table-search" type="search" value="${e(state.query)}" placeholder="Поиск клиентов" aria-label="Поиск по имени, телефону или ID"></div>
+   ${button('customer-filters','Фильтры'+(hasFilters?' •':''),'filter','secondary')}
+  </div>
+  ${hasResults||state.customerSelected.size?`<div class="tg-customers-selection">
+   ${hasResults?`<label class="tg-select-all"><input id="select-all-customers" type="checkbox" aria-label="Выбрать клиентов на странице"><span class="tg-catalog-check" aria-hidden="true">${icon('check')}</span>Выбрать всех</label>`:''}
+   <button type="button" class="button secondary danger tg-delete-customers" data-action="delete-selected-customers" hidden>${icon('trash')}<span></span></button>
+  </div>`:''}
+  ${hasResults?`<ul class="tg-customer-list" aria-label="Список клиентов">${rows.map(mobileCustomerCard).join('')}</ul>
+  ${footer}`:customers.length?empty('Клиенты не найдены','Проверьте запрос или фильтры.'):empty('Клиентов пока нет','')}
+ </section>`;
+}
+function updateMobileCustomerSelection(){
+ const remove=$('.tg-delete-customers');
+ if(!remove)return;
+ const all=$('.tg-customers #select-all-customers');
+ if(all){
+  const inputs=$$('[data-customer-select]');
+  const checked=inputs.filter(input=>input.checked).length;
+  all.checked=checked===inputs.length;
+  all.indeterminate=checked>0&&checked<inputs.length;
+ }
+ const count=state.customerSelected.size;
+ remove.hidden=count===0;
+ $('span',remove).textContent=`Удалить (${count})`;
+}
 function renderCustomers(){
  const all=state.data.customers,rows=customerRows(),pag=paginate(rows,'клиентов');
- return customerMetrics()+pageHeading('Клиенты',button('export','Экспорт','download','secondary')+button('add-customer','Добавить клиента','plus'))+`<section class="panel customers-panel"><div class="toolbar">${search('Поиск по имени, телефону или ID…')}<div class="toolbar-right"><label class="select-wrap"><select id="customer-status-filter" aria-label="Статус клиентов">${[['all','Все клиенты'],['active','Активные'],['pending','В ожидании'],['banned','Заблокированные']].map(([v,l])=>`<option value="${v}" ${state.filter===v?'selected':''}>${l}</option>`).join('')}</select>${icon('down')}</label>${button('customer-filters','Фильтры'+(state.customerMinSpent||state.customerMinOrders?' •':''),'filter','secondary')}${state.customerSelected.size?button('delete-selected-customers',`Удалить (${state.customerSelected.size})`,'trash','secondary danger'):''}</div></div><div class="table-scroll"><table class="customers-table mobile-records"><thead><tr><th class="check-cell" data-mobile-label="Выбрать всех"><input id="select-all-customers" type="checkbox" aria-label="Выбрать клиентов на странице" ${pag.rows.length?'':'disabled'} ${pag.rows.length&&pag.rows.every(c=>state.customerSelected.has(c.id))?'checked':''}></th><th>Клиент</th><th>Телефон</th><th>Баланс</th><th>Сумма заказов</th><th>Количество<br>заказов</th><th>Последний заказ</th><th>Статус</th><th>Действия</th></tr></thead><tbody>${pag.rows.map(c=>`<tr><td class="check-cell"><input type="checkbox" data-customer-select="${c.id}" aria-label="Выбрать клиента ${e(c.name)}" ${state.customerSelected.has(c.id)?'checked':''}></td><td class="record-name"><button class="person-cell" data-action="customer-detail" data-id="${c.id}"><span class="avatar color-${c.id%4}">${e(c.name[0])}</span><span><strong>${e(c.name)}</strong><small>ID: ${String(c.id).padStart(5,'0')}</small></span></button></td><td data-label="Телефон">${e(c.phone||'—')}</td><td data-label="Баланс"><button class="text-button dark" data-action="customer-balance" data-id="${c.id}" aria-label="Изменить баланс клиента ${e(c.name)}">${money(c.balance??0)}</button></td><td data-label="Сумма заказов">${money(c.order_total)}</td><td data-label="Заказов">${c.orders_count}</td><td data-label="Последний заказ">${c.last_order?dateTime(c.last_order):'—'}</td><td data-label="Статус">${customerBadge(c)}</td><td class="row-actions"><button class="icon-button row-edit" data-action="edit-customer" data-id="${c.id}" aria-label="Редактировать клиента ${e(c.name)}">${icon('edit')}</button><button class="icon-button row-delete" data-action="delete-customer" data-id="${c.id}" aria-label="Удалить клиента ${e(c.name)}">${icon('trash')}</button><button class="icon-button customer-open" data-action="customer-detail" data-id="${c.id}" aria-label="Открыть клиента">${icon('chevron')}</button></td></tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Клиентов пока нет','Добавьте первого клиента.',button('add-customer','Добавить первого клиента'))}</div>${pag.footer}</section>`;
+ if(embeddedPhone?.matches)return renderMobileCustomers(all,pag);
+ return customerMetrics()+pageHeading('Клиенты',button('export','Экспорт','download','secondary')+button('add-customer','Добавить клиента','plus'))+`<section class="panel customers-panel"><div class="toolbar">${search('Поиск по имени, телефону или ID…')}<div class="toolbar-right"><label class="select-wrap"><select id="customer-status-filter" aria-label="Статус клиентов">${customerStatuses.map(([v,l])=>`<option value="${v}" ${state.filter===v?'selected':''}>${l}</option>`).join('')}</select>${icon('down')}</label>${button('customer-filters','Фильтры'+(state.customerMinSpent||state.customerMinOrders?' •':''),'filter','secondary')}${state.customerSelected.size?button('delete-selected-customers',`Удалить (${state.customerSelected.size})`,'trash','secondary danger'):''}</div></div><div class="table-scroll"><table class="customers-table mobile-records"><thead><tr><th class="check-cell" data-mobile-label="Выбрать всех"><input id="select-all-customers" type="checkbox" aria-label="Выбрать клиентов на странице" ${pag.rows.length?'':'disabled'} ${pag.rows.length&&pag.rows.every(c=>state.customerSelected.has(c.id))?'checked':''}></th><th>Клиент</th><th>Телефон</th><th>Баланс</th><th>Сумма заказов</th><th>Количество<br>заказов</th><th>Последний заказ</th><th>Статус</th><th>Действия</th></tr></thead><tbody>${pag.rows.map(c=>`<tr><td class="check-cell">${customerSelection(c)}</td><td class="record-name"><button class="person-cell" data-action="customer-detail" data-id="${c.id}"><span class="avatar color-${c.id%4}">${e(c.name[0])}</span><span><strong>${e(c.name)}</strong><small>ID: ${String(c.id).padStart(5,'0')}</small></span></button></td><td data-label="Телефон">${e(c.phone||'—')}</td><td data-label="Баланс"><button class="text-button dark" data-action="customer-balance" data-id="${c.id}" aria-label="Изменить баланс клиента ${e(c.name)}">${money(c.balance??0)}</button></td><td data-label="Сумма заказов">${money(c.order_total)}</td><td data-label="Заказов">${c.orders_count}</td><td data-label="Последний заказ">${c.last_order?dateTime(c.last_order):'—'}</td><td data-label="Статус">${customerBadge(c)}</td><td class="row-actions"><button class="icon-button row-edit" data-action="edit-customer" data-id="${c.id}" aria-label="Редактировать клиента ${e(c.name)}">${icon('edit')}</button><button class="icon-button row-delete" data-action="delete-customer" data-id="${c.id}" aria-label="Удалить клиента ${e(c.name)}">${icon('trash')}</button><button class="icon-button customer-open" data-action="customer-detail" data-id="${c.id}" aria-label="Открыть клиента">${icon('chevron')}</button></td></tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Клиентов пока нет','Добавьте первого клиента.',button('add-customer','Добавить первого клиента'))}</div>${pag.footer}</section>`;
 }
 function renderOrders(){
  const all=state.data.orders;const rows=filtered(all,['id','customer_name','username','telegram_id','delivery']).filter(o=>state.filter==='all'||o.status===state.filter);const pag=paginate(rows,'заказов');
@@ -489,7 +568,60 @@ function bannerModal(id){
  openModal(id?'Редактировать баннер':'Новый баннер','',`<form id="banner-form" data-id="${id||''}"><div class="photo-editor banner-photo-editor"><div id="banner-photo-preview">${b.image?`<img ${adminMediaSource(b.image)} alt="Изображение баннера">`:artwork('')}</div><input type="hidden" name="image" value="${e(b.image||'')}"><label>Изображение баннера<input id="banner-photo-file" aria-label="Изображение баннера" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG или WebP до 10 МБ. Рекомендуемый размер 1200 × 675 пикселей (16:9). На витрине края подгоняются под общий размер, полное изображение открывается по нажатию.</small></label><button type="button" class="button secondary" data-action="remove-banner-photo">Убрать изображение</button><p id="photo-error" class="form-error" role="alert"></p></div><label>Заголовок<input name="title" value="${e(b.title)}" required maxlength="120"></label><label>Подзаголовок<input name="subtitle" value="${e(b.subtitle)}" maxlength="240"></label><div class="form-grid"><label>Цвет фона<input name="color" type="color" value="${e(b.color)}"></label></div><label>Подробное описание акции<textarea name="description" aria-label="Подробное описание акции" rows="7" maxlength="10000">${e(b.description||'')}</textarea><small>Откроется вместе с баннером при нажатии в приложении.</small></label><label class="switch-row"><span><strong>Показывать баннер</strong><small>Включить на витрине магазина</small></span><input class="switch" type="checkbox" name="active" ${b.active?'checked':''}></label>${formActions()}</form>`);
 }
 function orderModal(id){const o=state.data.orders.find(o=>o.id===id);openModal(`Заказ #${String(o.id).padStart(4,'0')}`,`${date(o.created_at)} · ${o.delivery}`,`<div class="order-customer"><span class="avatar color-1">${e(o.customer_name[0])}</span><div><strong>${e(o.customer_name)}</strong>${orderTelegramContact(o)}</div>${badge(o.status)}</div>${o.stock_managed?`<p class="field-hint">Уведомление менеджеру: ${(state.data.orderDelivery||[]).find(n=>n.order_id===id)?.delivered_at?'отправлено':e((state.data.orderDelivery||[]).find(n=>n.order_id===id)?.last_error||state.data.orderNotifications?.error||(state.data.orderNotifications?.configured?'ожидает отправки; при сбое повторяем автоматически':'бот не подключён'))}.</p>`:''}<div class="detail-section"><h3>Состав заказа</h3>${o.items.map(i=>`<div class="order-line"><span>${e(i.name)}<small>${i.quantity} шт. × ${money(i.price)}</small></span><strong>${money(i.quantity*i.price)}</strong></div>`).join('')}${o.balance_spent||o.delivery_fee?`<div class="order-line"><span>Стоимость товаров</span><strong>${money(o.total)}</strong></div>`:''}${o.delivery_fee?`<div class="order-line"><span>Доставка по метро</span><strong>${money(o.delivery_fee)}</strong></div>`:''}${o.balance_spent?`<div class="order-line"><span>Оплата рублями${o.balance_reserved?'':' (возвращены)'}</span><strong>${money(o.balance_spent)}</strong></div>`:''}<div class="order-total"><span>К оплате</span><strong>${money(orderPayable(o))}</strong></div></div><div class="detail-section"><h3>Получение</h3>${o.meeting_date?`<p>Дата встречи: <strong>${e(formatMeetingDate(o.meeting_date))}</strong></p>`:''}<p class="order-destination">${e(o.delivery)}${o.address?` · ${e(o.address)}`:''}</p></div><form id="order-form" data-id="${id}"><label for="order-status">Статус заказа</label><select id="order-status" name="status" aria-label="Статус заказа">${['new','accepted','completed','cancelled'].map(s=>`<option value="${s}" ${o.status===s?'selected':''}>${statusLabels[s]}</option>`).join('')}</select>${formActions()}</form>`);}
-function customerModal(id){const c=state.data.customers.find(c=>c.id===id);const orders=state.data.orders.filter(o=>o.customer_id===id);openModal(c.name,`Клиент с ${date(c.joined)}`,`<div class="customer-summary"><span class="avatar large-avatar color-${id%4}">${e(c.name.split(' ').map(n=>n[0]).join(''))}</span><div><strong>@${e(c.username)}</strong><p>${e(c.phone||'Телефон не указан')}</p></div></div><div class="detail-stats"><div><small>Заказов</small><strong>${c.orders_count}</strong></div><div><small>Покупки</small><strong>${money(c.spent)}</strong></div><div><small>Реферальный код</small><strong>${e(c.referral_code)}</strong></div></div><div class="detail-section"><h3>Рубли на балансе</h3><div class="customer-balance-row"><strong>${money(c.balance??0)}</strong><button class="button secondary" data-action="customer-balance" data-id="${id}">${icon('wallet')}Изменить баланс</button></div></div><div class="detail-section"><h3>История заказов</h3>${orders.length?orders.map(o=>`<button class="customer-order" data-action="order-detail" data-id="${o.id}"><strong>#${String(o.id).padStart(4,'0')}</strong>${badge(o.status)}<span>${money(orderGross(o))}</span>${icon('chevron')}</button>`).join(''):empty('Заказов пока нет','Покупки клиента появятся здесь.')}</div><div class="modal-footer"><button class="button secondary ${c.banned?'':'danger'}" data-action="toggle-customer" data-id="${id}">${icon('lock')}${c.banned?'Разблокировать клиента':'Заблокировать клиента'}</button><button class="button primary" data-action="close-modal">Готово</button></div>`);}
+function customerModal(id){
+ const c=state.data.customers.find(customer=>customer.id===id);
+ const orders=state.data.orders.filter(order=>order.customer_id===id);
+ const phone=embeddedPhone?.matches;
+ const mobileFacts=phone?`<dl class="tg-customer-facts">
+  <div><dt>Сумма заказов</dt><dd>${money(c.order_total)}</dd></div>
+  ${c.last_order?`<div><dt>Последний заказ</dt><dd>${dateTime(c.last_order)}</dd></div>`:''}
+ </dl>`:'';
+ const actions=phone?`<div class="tg-customer-detail-actions">
+  ${button('edit-customer','Редактировать','edit','secondary',`data-id="${id}"`)}
+  ${button('delete-customer','Удалить','trash','secondary danger',`data-id="${id}"`)}
+ </div>`:'';
+ openModal(c.name,`Клиент с ${date(c.joined)}`,`
+  <div class="customer-summary">
+   <span class="avatar large-avatar color-${id%4}" aria-hidden="true">${e(c.name.split(' ').map(value=>value[0]).join(''))}</span>
+   <div>
+    ${c.username?`<strong>@${e(c.username)}</strong>`:`<strong>ID ${String(c.id).padStart(5,'0')}</strong>`}
+    <p>${e(c.phone||'Телефон не указан')}</p>
+   </div>
+   ${phone?customerBadge(c):''}
+  </div>
+  ${actions}
+  <div class="detail-stats">
+   <div><small>Заказов</small><strong>${c.orders_count}</strong></div>
+   <div><small>Покупки</small><strong>${money(c.spent)}</strong></div>
+   <div><small>Реферальный код</small><strong>${e(c.referral_code)}</strong></div>
+  </div>
+  ${mobileFacts}
+  <div class="detail-section">
+   <h3>Рубли на балансе</h3>
+   <div class="customer-balance-row"><strong>${money(c.balance??0)}</strong><button class="button secondary" data-action="customer-balance" data-id="${id}">${icon('wallet')}Изменить баланс</button></div>
+  </div>
+  <div class="detail-section">
+   <h3>История заказов</h3>
+   ${orders.length?orders.map(order=>`<button class="customer-order" data-action="order-detail" data-id="${order.id}"><strong>#${String(order.id).padStart(4,'0')}</strong>${badge(order.status)}<span>${money(orderGross(order))}</span>${icon('chevron')}</button>`).join(''):empty('Заказов пока нет','Покупки клиента появятся здесь.')}
+  </div>
+  <div class="modal-footer">
+   <button class="button secondary ${c.banned?'':'danger'}" data-action="toggle-customer" data-id="${id}">${icon('lock')}${c.banned?'Разблокировать клиента':'Заблокировать клиента'}</button>
+   <button class="button primary" data-action="close-modal">Готово</button>
+  </div>`,false,phone?'tg-customer-dialog':'');
+}
+function customerFiltersModal(){
+ const statusFields=embeddedPhone?.matches?`<fieldset class="tg-customer-status">
+  <legend>Статус</legend>
+  <div>${customerStatuses.map(([value,label])=>`<label><input type="radio" name="status" value="${value}" ${state.filter===value?'checked':''}><span>${label}</span></label>`).join('')}</div>
+ </fieldset>`:'';
+ openModal('Фильтры клиентов','',`<form id="customer-filters-form">
+  ${statusFields}
+  <label>Сумма покупок от, ₽<input name="minSpent" type="number" min="0" step="1" value="${state.customerMinSpent}"></label>
+  <label>Количество заказов от<input name="minOrders" type="number" min="0" step="1" value="${state.customerMinOrders}"></label>
+  ${formActions('Применить')}
+  <button type="button" class="text-button" data-action="reset-customer-filters">Сбросить фильтры</button>
+ </form>`);
+}
 const customerBalanceDrafts=new Map();
 async function customerBalanceModal(id){
  const c=state.data.customers.find(customer=>customer.id===id);if(!c)throw new Error('Клиент не найден.');
@@ -722,7 +854,7 @@ document.addEventListener('click',async event=>{
   else if(action==='delete-category')deleteCategoryModal(value);
   else if(action==='delete-customer')deleteRecordsModal('customers',[id]);
   else if(action==='delete-selected-customers')deleteRecordsModal('customers',[...state.customerSelected]);
-  else if(action==='customer-filters')openModal('Фильтры клиентов','',`<form id="customer-filters-form"><label>Сумма покупок от, ₽<input name="minSpent" type="number" min="0" step="1" value="${state.customerMinSpent}"></label><label>Количество заказов от<input name="minOrders" type="number" min="0" step="1" value="${state.customerMinOrders}"></label>${formActions('Применить')}<button type="button" class="text-button" data-action="reset-customer-filters">Сбросить фильтры</button></form>`);
+  else if(action==='customer-filters')customerFiltersModal();
   else if(action==='reset-customer-filters'){state.customerMinSpent=0;state.customerMinOrders=0;state.filter='all';state.query='';state.pageNumber=1;closeModal();renderMain();}
   else if(action==='product-category'){state.category=value;state.pageNumber=1;renderMain();}
   else if(action==='product-sort'){state.productSort=value;renderMain();}
@@ -835,8 +967,17 @@ document.addEventListener('change',async event=>{
  if(el.dataset.productOrder){el.disabled=true;try{const n=Number(el.value);if(!Number.isSafeInteger(n)||n<0||n>1000000)throw new Error('Сортировка: целое число от 0 до 1000000.');await mutate(`/products/${el.dataset.productOrder}`,{sort_order:n});}catch(err){toast(err.message,true);renderMain();}finally{el.disabled=false;}}
  if(el.id==='product-status-filter')setProductStatus(el.value);
  if(el.id==='customer-status-filter'){state.filter=el.value;state.pageNumber=1;renderMain();}
- if(el.dataset.customerSelect){el.checked?state.customerSelected.add(Number(el.dataset.customerSelect)):state.customerSelected.delete(Number(el.dataset.customerSelect));renderMain();}
- if(el.id==='select-all-customers'){$$('[data-customer-select]').forEach(input=>el.checked?state.customerSelected.add(Number(input.dataset.customerSelect)):state.customerSelected.delete(Number(input.dataset.customerSelect)));renderMain();}
+ if(el.dataset.customerSelect||el.id==='select-all-customers'){
+  const inputs=el.id==='select-all-customers'?$$('[data-customer-select]'):[el];
+  for(const input of inputs){
+   input.checked=el.checked;
+   const id=Number(input.dataset.customerSelect);
+   if(input.checked)state.customerSelected.add(id);
+   else state.customerSelected.delete(id);
+  }
+  if(embeddedPhone?.matches)updateMobileCustomerSelection();
+  else renderMain();
+ }
  if(el.dataset.select||el.id==='select-all'){
   const inputs=el.id==='select-all'?$$('[data-select]'):[el];
   for(const input of inputs){
@@ -860,7 +1001,7 @@ document.addEventListener('submit',async event=>{
   else if(form.id==='category-form'){await mutate('/categories',b,'POST','Категория добавлена');closeModal();}
   else if(form.id==='customer-balance-form')await saveCustomerBalance(form,b);
   else if(form.id==='customer-form'){const id=form.dataset.id;await mutate(id?`/customers/${id}`:'/customers',b,id?'PATCH':'POST',id?'Клиент обновлён':'Клиент добавлен');closeModal();}
-  else if(form.id==='customer-filters-form'){state.customerMinSpent=Number(b.minSpent);state.customerMinOrders=Number(b.minOrders);state.pageNumber=1;closeModal();renderMain();}
+  else if(form.id==='customer-filters-form'){state.customerMinSpent=Number(b.minSpent);state.customerMinOrders=Number(b.minOrders);if(b.status)state.filter=b.status;state.pageNumber=1;closeModal();renderMain();}
   else if(form.id==='delete-records-form'){
    const ids=form.dataset.ids.split(',').map(Number);
    if(form.dataset.kind==='products'){
