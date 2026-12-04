@@ -390,7 +390,11 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
             if(Object.keys(b).length===1&&'banned' in b){const banned=bool(b.banned);db.prepare("UPDATE customers SET banned=?,status=? WHERE id=?").run(banned,banned?'banned':'active',id);}
             else {const saved=db.prepare('SELECT email,city FROM customers WHERE id=?').get(id);const c=validateCustomer({...b,email:b.email??saved.email,city:b.city??saved.city});db.prepare('UPDATE customers SET name=?,username=?,phone=?,email=?,city=?,status=?,banned=? WHERE id=?').run(...c,id);}
           }
-          else if(table==='orders') storefrontOrders.update(id,choice(b.status,['new','accepted','completed','cancelled']));
+          else if(table==='orders'){
+            const status=choice(b.status,['new','accepted','completed','cancelled']);
+            const expected=b.expected_status===undefined?undefined:choice(b.expected_status,['new','accepted','completed','cancelled']);
+            storefrontOrders.update(id,status,false,expected);
+          }
           else if(table==='reviews') db.prepare('UPDATE reviews SET status=? WHERE id=?').run(choice(b.status,['pending','published','hidden']),id);
           else if(table==='banners') {
             const saved=db.prepare('SELECT id,image,description,link FROM banners WHERE id=?').get(id);

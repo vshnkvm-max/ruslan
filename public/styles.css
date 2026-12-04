@@ -161,6 +161,8 @@ button[data-action="order-detail"]:is(.text-button, .customer-order) { color: #0
 .order-telegram-link .icon { width: 14px; height: 14px; flex: none; }
 .order-customer > div { min-width: 0; overflow-wrap: anywhere; }
 .mobile-record-action { display: none; }
+.order-controls { white-space: nowrap; }
+.order-controls > .button { margin-right: 4px; }
 
 @media (max-width: 760px) {
   :root {
@@ -340,6 +342,14 @@ button[data-action="order-detail"]:is(.text-button, .customer-order) { color: #0
       "meeting receiving"
       "amount controls";
   }
+  .orders-table tbody tr.new-order {
+    grid-template-areas:
+      "reference status"
+      "customer customer"
+      "meeting receiving"
+      "amount amount"
+      "controls controls";
+  }
   .orders-table .order-reference { grid-area: reference; }
   .order-reference .text-button { min-height: 28px; font-size: 16px; }
   .orders-table .order-status { grid-area: status; justify-self: end; align-self: start; }
@@ -348,7 +358,23 @@ button[data-action="order-detail"]:is(.text-button, .customer-order) { color: #0
   .orders-table .order-meeting { grid-area: meeting; }
   .orders-table .order-receiving { grid-area: receiving; }
   .orders-table .order-amount { grid-area: amount; }
-  .orders-table .order-controls { grid-area: controls; justify-self: end; align-self: end; }
+  .orders-table .order-controls {
+    grid-area: controls;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    align-self: end;
+    gap: 5px;
+  }
+  .orders-table .order-controls-new {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 44px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+  .order-controls-new .button { min-height: 44px; margin: 0; padding: 6px 4px; gap: 4px; }
+  .order-controls-new .button .icon { width: 14px; height: 14px; }
   .order-open-button {
     width: auto;
     height: auto;
@@ -486,6 +512,10 @@ button[data-action="order-detail"]:is(.text-button, .customer-order) { color: #0
   }
   body .mobile-records td[data-label]::before { color: var(--muted); }
   body .order-open-button { background: #283d3c; color: var(--accent); }
+  body .order-accept-button { background: #233b35; border-color: #385b4d; color: #a4dbcc; }
+  body .order-accept-button:is(:hover,:focus-visible) { background: #2e4a40; color: #b7eadf; }
+  body .order-decline-button { background: #392c31; border-color: #67434e; color: #efb9c3; }
+  body .order-decline-button:is(:hover,:focus-visible) { background: #4a343e; color: #ffd2da; }
   body .form-error { color: #f7b1be; }
   body .purchase-modal .modal-header { border-color: var(--line); }
   body .purchase-items-table .purchase-options > td { background: var(--raised); }

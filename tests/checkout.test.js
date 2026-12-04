@@ -328,6 +328,20 @@ test('checkout validates delivery and charges the saved metro fee once per order
   assert.equal(profile.stats.total,1900);
 });
 
+test('quick order decisions cannot overwrite a decision made in another session', async () => {
+  const productId = product();
+  const created = await request('/storefront/orders', 'POST', { ...bodyFor(productId, 1), init_data: signedUser(809) });
+  assert.equal(created.status, 201);
+  const path = '/orders/' + created.data.order.id;
+  const decide = status => request(path, 'PATCH', { status, expected_status: 'new' }, true);
+  assert.equal((await decide('accepted')).status, 200);
+  assert.equal((await decide('accepted')).status, 200);
+  assert.equal((await decide('cancelled')).status, 409);
+  assert.equal(stock(productId), 4);
+  assert.equal((await request(path, 'PATCH', { status: 'cancelled' }, true)).status, 200);
+  assert.equal(stock(productId), 5);
+});
+
 test('administrator subscriptions receive only new orders and can retry, expire and sign out', async () => {
   const ecdh = createECDH('prime256v1');
   const keys = {p256dh:ecdh.generateKeys().toString('base64url'),auth:randomBytes(16).toString('base64url')};
