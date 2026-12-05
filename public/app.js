@@ -92,6 +92,8 @@ const paths={
  plus:'M12 5v14 M5 12h14', arrow:'M7 17 17 7 M7 7h10v10', down:'m6 9 6 6 6-6',
  chevron:'m9 5 7 7-7 7', check:'m5 12 4 4L19 6', close:'m6 6 12 12 M6 18 18 6',
  back:'M20 12H4 M10 6l-6 6 6 6', folder:'M3 6h7l2 3h9v10H3z', more:'M5 12h1m5 0h1m5 0h1',
+ send:'m22 3-7 18-4-8-8-4 19-6z M11 13l11-10', calendar:'M3 6h18v15H3z M7 3v6 M17 3v6 M3 11h18',
+ pin:'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
  filter:'M4 7h16 M7 12h10 M10 17h4', download:'M12 3v12 m-5-5 5 5 5-5 M4 17v4h16v-4',
  eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
  bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',
@@ -123,17 +125,21 @@ async function readPhoto(file,compact=false) {
  } finally {bitmap.close();}
 }
 const nav=[['statistics','chart','Статистика'],['products','box','Товары'],['customers','users','Клиенты'],['orders','bag','Заказы'],['finance','wallet','Операции'],['reviews','star','Отзывы'],['referrals','gift','Реферальная программа'],['content','settings','Редактирование']];
-const orderGross=order=>order.total+(order.delivery_fee||0);
+const orderGross=order=>order.total+(order.delivery_fee||0)+(order.transfer_fee||0);
 const orderPayable=order=>orderGross(order)-(order.balance_spent||0);
-function orderTelegramContact(order) {
+const orderPayment=order=>order.payment_method==='transfer'?'Перевод':'Наличные';
+function orderTelegramContact(order,withAvatar=false) {
  const username=String(order.username||'').trim().replace(/^@/,'');
- const label=username?`<small class="cell-note">@${e(username)}</small>`:'';
- const id=order.telegram_id;
- if(!Number.isSafeInteger(id)||id<1)return label;
- const href=/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(username)
-  ? 'tg://resolve?domain='+username
-  : 'tg://openmessage?user_id='+id;
- return label+`<a class="order-telegram-link" href="${href}">Telegram ID ${id}${icon('arrow')}</a>`;
+ const domain=/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(username)?username:null;
+ const id=Number.isSafeInteger(order.telegram_id)&&order.telegram_id>0?order.telegram_id:null;
+ const href=domain?`tg://resolve?domain=${domain}`:id?`tg://openmessage?user_id=${id}`:'';
+ const person=`${withAvatar?`<span class="avatar" aria-hidden="true">${e(order.customer_name[0])}</span>`:''}
+  <span class="order-contact-details"><strong>${e(order.customer_name)}</strong>
+   ${username?`<small>@${e(username)}</small>`:''}
+   ${id?`<small class="order-contact-id">${icon('send')}Telegram ID ${id}</small>`:''}
+  </span>`;
+ const classes=withAvatar?'order-contact order-contact-card':'order-contact';
+ return href?`<a class="${classes}" href="${href}" ${domain?`data-telegram-domain="${domain}"`:''}>${person}${icon('chevron','order-contact-open')}</a>`:`<div class="${classes}">${person}</div>`;
 }
 const statusLabels={new:'Новый',accepted:'В работе',completed:'Выполнен',cancelled:'Отменён',pending:'На модерации',published:'Опубликован',hidden:'Скрыт'};
 let state={user:null,data:null,page:'products',query:'',filter:'all',category:'all',pageNumber:1,selected:new Set(),customerSelected:new Set(),customerMinSpent:0,customerMinOrders:0,productSort:'manual',contentTab:'info'};
@@ -427,21 +433,57 @@ function renderCustomers(){
  if(embeddedPhone?.matches)return renderMobileCustomers(all,pag);
  return customerMetrics()+pageHeading('Клиенты',button('export','Экспорт','download','secondary')+button('add-customer','Добавить клиента','plus'))+`<section class="panel customers-panel"><div class="toolbar">${search('Поиск по имени, телефону или ID…')}<div class="toolbar-right"><label class="select-wrap"><select id="customer-status-filter" aria-label="Статус клиентов">${customerStatuses.map(([v,l])=>`<option value="${v}" ${state.filter===v?'selected':''}>${l}</option>`).join('')}</select>${icon('down')}</label>${button('customer-filters','Фильтры'+(state.customerMinSpent||state.customerMinOrders?' •':''),'filter','secondary')}${state.customerSelected.size?button('delete-selected-customers',`Удалить (${state.customerSelected.size})`,'trash','secondary danger'):''}</div></div><div class="table-scroll"><table class="customers-table mobile-records"><thead><tr><th class="check-cell" data-mobile-label="Выбрать всех"><input id="select-all-customers" type="checkbox" aria-label="Выбрать клиентов на странице" ${pag.rows.length?'':'disabled'} ${pag.rows.length&&pag.rows.every(c=>state.customerSelected.has(c.id))?'checked':''}></th><th>Клиент</th><th>Телефон</th><th>Баланс</th><th>Сумма заказов</th><th>Количество<br>заказов</th><th>Последний заказ</th><th>Статус</th><th>Действия</th></tr></thead><tbody>${pag.rows.map(c=>`<tr><td class="check-cell">${customerSelection(c)}</td><td class="record-name"><button class="person-cell" data-action="customer-detail" data-id="${c.id}"><span class="avatar color-${c.id%4}">${e(c.name[0])}</span><span><strong>${e(c.name)}</strong><small>ID: ${String(c.id).padStart(5,'0')}</small></span></button></td><td data-label="Телефон">${e(c.phone||'—')}</td><td data-label="Баланс"><button class="text-button dark" data-action="customer-balance" data-id="${c.id}" aria-label="Изменить баланс клиента ${e(c.name)}">${money(c.balance??0)}</button></td><td data-label="Сумма заказов">${money(c.order_total)}</td><td data-label="Заказов">${c.orders_count}</td><td data-label="Последний заказ">${c.last_order?dateTime(c.last_order):'—'}</td><td data-label="Статус">${customerBadge(c)}</td><td class="row-actions"><button class="icon-button row-edit" data-action="edit-customer" data-id="${c.id}" aria-label="Редактировать клиента ${e(c.name)}">${icon('edit')}</button><button class="icon-button row-delete" data-action="delete-customer" data-id="${c.id}" aria-label="Удалить клиента ${e(c.name)}">${icon('trash')}</button><button class="icon-button customer-open" data-action="customer-detail" data-id="${c.id}" aria-label="Открыть клиента">${icon('chevron')}</button></td></tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Клиентов пока нет','Добавьте первого клиента.',button('add-customer','Добавить первого клиента'))}</div>${pag.footer}</section>`;
 }
+function orderDecisionButtons(id,declineLabel='Отклонить',declineStyle='secondary danger'){
+ return `<button type="button" class="button secondary order-accept-button" data-action="accept-order" data-id="${id}">${icon('check')}Принять</button>
+ <button type="button" class="button ${declineStyle} order-decline-button" data-action="decline-order" data-id="${id}" aria-haspopup="dialog">${icon('close')}${declineLabel}</button>`;
+}
 function orderControls(order){
  const isNew=order.status==='new';
  return `<td class="order-controls${isNew?' order-controls-new':''}">
-  ${isNew?`<button type="button" class="button secondary order-accept-button" data-action="accept-order" data-id="${order.id}">${icon('check')}Принять</button>
-  <button type="button" class="button secondary danger order-decline-button" data-action="decline-order" data-id="${order.id}" aria-haspopup="dialog">${icon('close')}Отклонить</button>`:''}
+  ${isNew?orderDecisionButtons(order.id):''}
   <button type="button" class="icon-button order-open-button" data-action="order-detail" data-id="${order.id}" aria-label="Открыть заказ">${isNew?'':'<span class="mobile-record-action">Открыть</span>'}${icon('chevron')}</button>
  </td>`;
 }
+function mobileOrderCard(order){
+ const id=order.id;
+ const reference=String(id).padStart(4,'0');
+ return `<article class="tg-order-card">
+  <header>
+   <div class="order-detail-header">
+    <button type="button" class="tg-order-reference" data-action="order-detail" data-id="${id}" aria-haspopup="dialog">Заказ #${reference}${icon('chevron')}</button>
+    <span class="order-delivery-tag">${e(order.delivery)}</span>
+   </div>
+   <div class="order-detail-header">
+    <span>${icon('calendar')}${date(order.created_at)}</span>
+    ${badge(order.status)}
+   </div>
+  </header>
+  ${orderTelegramContact(order,true)}
+  ${orderAmountDetails(order)}
+  ${orderFulfillmentDetails(order)}
+  ${order.status==='new'?`<div class="order-controls order-detail-actions">${orderDecisionButtons(id,'Отменить','danger-solid')}</div>`:''}
+ </article>`;
+}
 function renderOrders(){
  const all=state.data.orders;const rows=filtered(all,['id','customer_name','username','telegram_id','delivery']).filter(o=>state.filter==='all'||o.status===state.filter);const pag=paginate(rows,'заказов');
+ const orderTabs=tabs([['all','Все',all.length],...['new','accepted','completed','cancelled'].map(status=>[status,statusLabels[status],all.filter(order=>order.status===status).length])]);
  const notifications=state.data.orderNotifications;
  const notice=notifications?.error || (!notifications?.configured && !notifications?.registrationEnabled
   ? 'Уведомления менеджеру не подключены. Заказы сохраняются здесь.'
   : '');
- return pageHeading('Заказы',button('export','Экспорт','download','secondary'))+(notice?`<div class="notice" role="status">${e(notice)}</div>`:'')+`<section class="panel orders-panel"><div class="panel-tabs-row">${tabs([['all','Все',all.length],...['new','accepted','completed','cancelled'].map(s=>[s,statusLabels[s],all.filter(o=>o.status===s).length])])}</div><div class="toolbar">${search('Номер заказа или клиент…')}</div><div class="table-scroll"><table class="orders-table mobile-records"><thead><tr><th>Заказ</th><th>Дата встречи</th><th>Клиент</th><th>Сумма</th><th>Получение</th><th>Статус</th><th></th></tr></thead><tbody>${pag.rows.map(o=>`<tr class="${o.status==='new'?'new-order':''}"><td class="order-reference"><button class="text-button dark" data-action="order-detail" data-id="${o.id}">#${String(o.id).padStart(4,'0')}</button><small class="cell-note">${date(o.created_at)}</small></td><td class="order-meeting" data-label="Дата встречи">${e(formatMeetingDate(o.meeting_date))}</td><td class="order-buyer"><strong>${e(o.customer_name)}</strong>${orderTelegramContact(o)}</td><td class="order-amount" data-label="Сумма"><strong>${money(orderGross(o))}</strong><small class="cell-note">${o.quantity} шт.</small>${o.delivery_fee?`<small class="cell-note">Доставка ${money(o.delivery_fee)}</small>`:''}${o.balance_spent?`<small class="cell-note">Рублями ${money(o.balance_spent)} · К оплате ${money(orderPayable(o))}</small>`:''}</td><td class="order-receiving" data-label="Получение">${e(o.delivery)}${o.address?`<small class="cell-note order-destination">${e(o.address)}</small>`:''}</td><td class="order-status">${badge(o.status)}</td>${orderControls(o)}</tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Заказов пока нет','')}</div>${pag.footer}</section>`;
+ if(embeddedPhone?.matches){
+  return `<section class="tg-orders">
+   ${pageHeading('Заказы',button('export','Экспорт','download','secondary'))}
+   ${notice?`<div class="notice" role="status">${e(notice)}</div>`:''}
+   <section class="panel orders-panel">
+    <div class="panel-tabs-row">${orderTabs}</div>
+    <div class="toolbar">${search('Номер заказа или клиент…')}</div>
+   </section>
+   <div class="tg-order-list">${pag.rows.map(mobileOrderCard).join('') || (all.length?empty():empty('Заказов пока нет',''))}</div>
+   ${pag.footer}
+  </section>`;
+ }
+ return pageHeading('Заказы',button('export','Экспорт','download','secondary'))+(notice?`<div class="notice" role="status">${e(notice)}</div>`:'')+`<section class="panel orders-panel"><div class="panel-tabs-row">${orderTabs}</div><div class="toolbar">${search('Номер заказа или клиент…')}</div><div class="table-scroll"><table class="orders-table mobile-records"><thead><tr><th>Заказ</th><th>Дата встречи</th><th>Клиент</th><th>Сумма</th><th>Получение</th><th>Статус</th><th></th></tr></thead><tbody>${pag.rows.map(o=>`<tr class="${o.status==='new'?'new-order':''}"><td class="order-reference"><button class="text-button dark" data-action="order-detail" data-id="${o.id}">#${String(o.id).padStart(4,'0')}</button><small class="cell-note">${date(o.created_at)}</small></td><td class="order-meeting" data-label="Дата встречи">${e(formatMeetingDate(o.meeting_date))}</td><td class="order-buyer">${orderTelegramContact(o)}</td><td class="order-amount" data-label="Сумма"><strong>${money(orderGross(o))}</strong><small class="cell-note">${o.quantity} шт.</small>${o.delivery_fee?`<small class="cell-note">Доставка ${money(o.delivery_fee)}</small>`:''}${o.transfer_fee?`<small class="cell-note">Перевод +${money(o.transfer_fee)}</small>`:''}${o.balance_spent?`<small class="cell-note">Рублями ${money(o.balance_spent)} · К оплате ${money(orderPayable(o))}</small>`:''}</td><td class="order-receiving" data-label="Получение">${e(o.delivery)}${o.address?`<small class="cell-note order-destination">${e(o.address)}</small>`:''}</td><td class="order-status">${badge(o.status)}</td>${orderControls(o)}</tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Заказов пока нет','')}</div>${pag.footer}</section>`;
 }
 function operationRows(){
  const d=state.data,linked=new Set([...d.purchases,...(d.sales||[])].filter(p=>p.transaction_id).map(p=>'t'+p.transaction_id));
@@ -575,20 +617,75 @@ function bannerModal(id){
  const b=state.data.banners.find(b=>b.id===id)||{image:'',title:'',subtitle:'',color:'#d9edca',link:'',description:'',active:1};
  openModal(id?'Редактировать баннер':'Новый баннер','',`<form id="banner-form" data-id="${id||''}"><div class="photo-editor banner-photo-editor"><div id="banner-photo-preview">${b.image?`<img ${adminMediaSource(b.image)} alt="Изображение баннера">`:artwork('')}</div><input type="hidden" name="image" value="${e(b.image||'')}"><label>Изображение баннера<input id="banner-photo-file" aria-label="Изображение баннера" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG или WebP до 10 МБ. Рекомендуемый размер 1200 × 675 пикселей (16:9). На витрине края подгоняются под общий размер, полное изображение открывается по нажатию.</small></label><button type="button" class="button secondary" data-action="remove-banner-photo">Убрать изображение</button><p id="photo-error" class="form-error" role="alert"></p></div><label>Заголовок<input name="title" value="${e(b.title)}" required maxlength="120"></label><label>Подзаголовок<input name="subtitle" value="${e(b.subtitle)}" maxlength="240"></label><div class="form-grid"><label>Цвет фона<input name="color" type="color" value="${e(b.color)}"></label></div><label>Подробное описание акции<textarea name="description" aria-label="Подробное описание акции" rows="7" maxlength="10000">${e(b.description||'')}</textarea><small>Откроется вместе с баннером при нажатии в приложении.</small></label><label class="switch-row"><span><strong>Показывать баннер</strong><small>Включить на витрине магазина</small></span><input class="switch" type="checkbox" name="active" ${b.active?'checked':''}></label>${formActions()}</form>`);
 }
-function declineOrderModal(id){
+function declineOrderModal(id,showCancel,fromDetails){
  const order=state.data.orders.find(item=>item.id===id);
  if(order?.status!=='new')return;
  const reference=String(id).padStart(4,'0');
- openModal(`Отклонить заказ #${reference}?`,'',`<form id="order-form" data-id="${id}" data-quick-action>
+ const decision=showCancel?'Отменить заказ':'Отклонить заказ';
+ openModal(`${decision} #${reference}?`,'',`<form id="order-form" data-id="${id}" data-quick-action>
   <input type="hidden" name="status" value="cancelled">
   <div class="form-error" role="alert"></div>
   <div class="modal-footer">
-   <button type="button" class="button secondary" data-action="close-modal">Назад</button>
-   <button type="submit" class="button danger-solid">Отклонить заказ</button>
+   <button type="button" class="button secondary" data-action="${fromDetails?'order-detail':'close-modal'}" data-id="${id}">Назад</button>
+   <button type="submit" class="button danger-solid">${decision}</button>
   </div>
  </form>`);
 }
-function orderModal(id){const o=state.data.orders.find(o=>o.id===id);openModal(`Заказ #${String(o.id).padStart(4,'0')}`,`${date(o.created_at)} · ${o.delivery}`,`<div class="order-customer"><span class="avatar color-1">${e(o.customer_name[0])}</span><div><strong>${e(o.customer_name)}</strong>${orderTelegramContact(o)}</div>${badge(o.status)}</div>${o.stock_managed?`<p class="field-hint">Уведомление менеджеру: ${(state.data.orderDelivery||[]).find(n=>n.order_id===id)?.delivered_at?'отправлено':e((state.data.orderDelivery||[]).find(n=>n.order_id===id)?.last_error||state.data.orderNotifications?.error||(state.data.orderNotifications?.configured?'ожидает отправки; при сбое повторяем автоматически':'бот не подключён'))}.</p>`:''}<div class="detail-section"><h3>Состав заказа</h3>${o.items.map(i=>`<div class="order-line"><span>${e(i.name)}<small>${i.quantity} шт. × ${money(i.price)}</small></span><strong>${money(i.quantity*i.price)}</strong></div>`).join('')}${o.balance_spent||o.delivery_fee?`<div class="order-line"><span>Стоимость товаров</span><strong>${money(o.total)}</strong></div>`:''}${o.delivery_fee?`<div class="order-line"><span>Доставка по метро</span><strong>${money(o.delivery_fee)}</strong></div>`:''}${o.balance_spent?`<div class="order-line"><span>Оплата рублями${o.balance_reserved?'':' (возвращены)'}</span><strong>${money(o.balance_spent)}</strong></div>`:''}<div class="order-total"><span>К оплате</span><strong>${money(orderPayable(o))}</strong></div></div><div class="detail-section"><h3>Получение</h3>${o.meeting_date?`<p>Дата встречи: <strong>${e(formatMeetingDate(o.meeting_date))}</strong></p>`:''}<p class="order-destination">${e(o.delivery)}${o.address?` · ${e(o.address)}`:''}</p></div><form id="order-form" data-id="${id}"><label for="order-status">Статус заказа</label><select id="order-status" name="status" aria-label="Статус заказа">${['new','accepted','completed','cancelled'].map(s=>`<option value="${s}" ${o.status===s?'selected':''}>${statusLabels[s]}</option>`).join('')}</select>${formActions()}</form>`);}
+function orderAmountDetails(order){
+ const fees=[
+  ['Доставка',order.delivery_fee,'+'],
+  ['Перевод',order.transfer_fee,'+'],
+  [order.balance_reserved?'Списано бонусов':'Возвращено бонусов',order.balance_spent,order.balance_reserved?'−':'+']
+ ].filter(([,amount])=>amount);
+ return `<section class="order-detail-panel" aria-label="Состав и сумма заказа">
+  ${order.items.map(item=>`<div class="order-line">
+   <span>${e(item.name)}<small>${item.quantity} шт. × ${money(item.price)}</small></span>
+   <strong>${money(item.quantity*item.price)}</strong>
+  </div>`).join('')}
+  ${fees.length?`<dl class="order-detail-fees">
+   ${fees.map(([label,amount,sign])=>`<div><dt>${label}</dt><dd>${sign}${money(amount)}</dd></div>`).join('')}
+  </dl>`:''}
+  <div class="order-total"><span>К оплате</span><strong>${money(order.status==='cancelled'?0:orderPayable(order))}</strong></div>
+ </section>`;
+}
+function orderFulfillmentDetails(order){
+ const metro=order.delivery==='Доставка по метро';
+ const received=order.address?(metro?`м. ${order.address}`:order.address):order.delivery;
+ return `<div class="order-detail-panel order-detail-fulfillment">
+  <div>${icon('wallet')}<span>${orderPayment(order)}</span></div>
+  ${order.meeting_date?`<div>${icon('calendar')}<span>${e(formatMeetingDate(order.meeting_date))}</span></div>`:''}
+  ${received?`<div>${icon(order.address?'pin':'bag')}<span>${e(received)}</span></div>`:''}
+ </div>`;
+}
+function orderModal(id){
+ const order=state.data.orders.find(item=>item.id===id);
+ if(!order)return;
+ const reference=String(id).padStart(4,'0');
+ const statusForm=`<form id="order-form" data-id="${id}">
+  <label for="order-status">Статус заказа</label>
+  <select id="order-status" name="status" aria-label="Статус заказа">${['new','accepted','completed','cancelled']
+   .map(status=>`<option value="${status}" ${order.status===status?'selected':''}>${statusLabels[status]}</option>`).join('')}</select>
+  ${formActions('Сохранить статус')}
+ </form>`;
+ const quickActions=order.status==='new'?`<div class="order-controls order-detail-actions">${orderDecisionButtons(id,'Отменить','danger-solid')}</div>`:'';
+ const notice=order.stock_managed
+  ? (state.data.orderDelivery||[]).find(entry=>entry.order_id===id)
+  : null;
+ const notificationText=order.stock_managed?(notice?.delivered_at?'отправлено':notice?.last_error||state.data.orderNotifications?.error||
+  (state.data.orderNotifications?.configured?'ожидает отправки':'бот не подключён')):'';
+ openModal(`Заказ #${reference}`,'',`
+  <div class="order-detail-header">
+   <span>${icon('calendar')}${date(order.created_at)}</span>
+   <span class="order-delivery-tag">${e(order.delivery)}</span>
+  </div>
+  ${orderTelegramContact(order,true)}
+  ${orderAmountDetails(order)}
+  ${orderFulfillmentDetails(order)}
+  ${quickActions}
+  ${embeddedPhone?.matches?`<details class="order-status-editor"><summary>Статус · ${statusLabels[order.status]}</summary>${statusForm}</details>`:statusForm}
+  ${notificationText?`<p class="field-hint">Уведомление менеджеру: ${e(notificationText)}.</p>`:''}
+ `,false,'order-detail-dialog');
+}
 function customerModal(id){
  const c=state.data.customers.find(customer=>customer.id===id);
  const orders=state.data.orders.filter(order=>order.customer_id===id);
@@ -786,7 +883,7 @@ function transactionModal(kind,id){const saved=state.data.transactions.find(t=>t
 function exportData(){
  let rows,headers;
  if(state.page==='customers'){headers=['ID','Имя','Телефон','Username','Баланс, ₽','Заказы','Сумма заказов без отменённых','Покупки','Последний заказ','Статус'];rows=customerRows().map(c=>[c.id,c.name,c.phone,c.username,c.balance??0,c.orders_count,c.order_total,c.spent,c.last_order||'',c.banned?'banned':c.status]);}
- else if(state.page==='orders'){headers=['Заказ','Клиент','Стоимость товаров','Рублями','К оплате','Статус','Дата','Доставка'];rows=filtered(state.data.orders,['id','customer_name','username','delivery']).filter(o=>state.filter==='all'||state.filter===o.status).map(o=>[o.id,o.customer_name,o.total,o.balance_spent||0,orderPayable(o),statusLabels[o.status],o.created_at,o.delivery_fee||0]);}
+ else if(state.page==='orders'){headers=['Заказ','Клиент','Стоимость товаров','Рублями','К оплате','Статус','Дата','Доставка','Оплата','Доплата за перевод'];rows=filtered(state.data.orders,['id','customer_name','username','delivery']).filter(o=>state.filter==='all'||state.filter===o.status).map(o=>[o.id,o.customer_name,o.total,o.balance_spent||0,orderPayable(o),statusLabels[o.status],o.created_at,o.delivery_fee||0,orderPayment(o),o.transfer_fee||0]);}
  else if(state.page==='finance'){headers=['Дата','Документ','Тип','Поставщик / клиент','Статус','Сумма'];rows=filteredOperations().map(row=>[row.created_at,row.description,row.label,row.party,row.status,row.amount]);}
  else {headers=['Название','Категория','Цена','Закупка','Остаток','В архиве'];rows=filtered(state.data.products,['name','category']).filter(p=>(state.category==='all'||p.category===state.category)&&(state.filter==='archived'?!p.active:Boolean(p.active)&&(state.filter==='all'||state.filter==='active'||(state.filter==='low'?p.stock>0&&p.stock<10:state.filter==='out'?p.stock===0:false)))).map(p=>[p.name,p.category,p.price,p.cost,p.stock,!p.active]);}
  const csv='\uFEFF'+[headers,...rows].map(row=>row.map(v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}).join(';')).join('\r\n');
@@ -803,6 +900,14 @@ async function updateNewOrder(id,status){
 }
 document.addEventListener('click',async event=>{
  if(event.target.closest('.sidebar nav a'))document.body.classList.remove('nav-open');
+ const telegramContact=event.target.closest('a[data-telegram-domain]');
+ if(telegramContact&&embeddedAdmin&&typeof window.Telegram?.WebApp?.openTelegramLink==='function'){
+  try{
+   window.Telegram.WebApp.openTelegramLink('https://t.me/'+telegramContact.dataset.telegramDomain);
+   event.preventDefault();
+  }catch{ /* The link can still open the Telegram client directly. */ }
+  return;
+ }
  if(event.isTrusted && event.target.closest('nav a[href="#orders"], [data-action="notifications"]'))void enableOrderPush(true);
  const row=event.target.closest('[data-product-row]');
  if(row&&!event.target.closest('button,input,select,label,a')){
@@ -890,12 +995,18 @@ document.addEventListener('click',async event=>{
   else if(action==='add-category')openModal('Добавить категорию','',`<form id="category-form"><label>Название категории<input name="name" required maxlength="80"></label>${formActions('Добавить категорию')}</form>`);
   else if(action==='add-banner'||action==='edit-banner')bannerModal(id);
   else if(action==='order-detail')orderModal(id);
-  else if(action==='decline-order')declineOrderModal(id);
+  else if(action==='decline-order')declineOrderModal(id,el.closest('.order-detail-actions'),Boolean(el.closest('.order-detail-dialog')));
   else if(action==='accept-order'){
    const controls=el.closest('.order-controls');
    const buttons=$$('button',controls);
    for(const button of buttons)button.disabled=true;
-   try{await updateNewOrder(id,'accepted');}
+   try{
+    await updateNewOrder(id,'accepted');
+    if(controls.isConnected&&controls.closest('.order-detail-dialog'))closeModal();
+   }catch(error){
+    if(controls.isConnected&&controls.closest('.order-detail-dialog')&&(error.status===409||error.status===404))closeModal();
+    throw error;
+   }
    finally{for(const button of buttons)button.disabled=false;}
   }
   else if(action==='customer-detail')customerModal(id);

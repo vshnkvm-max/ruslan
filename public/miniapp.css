@@ -296,7 +296,7 @@ dialog[data-view="checkout"] h2 { color: #21182a; font-weight: 800; }
 .checkout-pickup-address { padding: 11px 12px; border-radius: 12px; background: #f8edf2; color: #624352; line-height: 1.45; }
 .checkout-location { margin: 12px 0 0; }
 .checkout-location .checkout-note { font-weight: 400; }
-dialog .checkout-cash-note, dialog .order-meeting-date, dialog .checkout-manager, dialog .order-fulfillment {
+dialog .order-meeting-date, dialog .checkout-manager, dialog .order-fulfillment, dialog .order-payment-note {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -316,14 +316,6 @@ dialog .order-fulfillment { display: grid; gap: 4px; overflow-wrap: anywhere; }
   text-underline-offset: 2px;
   -webkit-user-select: text;
   user-select: text;
-}
-.checkout-cash-note svg {
-  flex: 0 0 18px;
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
 }
 .checkout-items { margin-top: 24px; }
 .checkout-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; color: #21182a; font-size: 15px; }
@@ -431,7 +423,9 @@ dialog .order-fulfillment { display: grid; gap: 4px; overflow-wrap: anywhere; }
   white-space: nowrap;
 }
 .checkout-summary-reward { color: #168045; }
-dialog .checkout-cash-note { background: #fbf0f4; color: #5c5064; }
+.checkout-payment > .checkout-note { margin: 8px 0 0; }
+.checkout-payment + .checkout-summary { margin-top: 14px; }
+.checkout-summary dl > div[hidden] { display: none; }
 dialog[data-view="checkout"] [data-confirm-checkout],
 dialog[data-view="checkout"] [data-cancel-checkout] { min-height: 46px; font-size: 15px; }
 .detail-stock { color: var(--muted); }

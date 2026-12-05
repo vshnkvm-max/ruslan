@@ -1082,9 +1082,9 @@ function openInfo(type) {
 
       <section class="important-card important-payment" aria-labelledby="important-payment-title">
         <h3 id="important-payment-title"><span aria-hidden="true">01</span> Оплата</h3>
-        <p><strong>Исключительно наличные!</strong></p>
-        <p>Переводы, крипта, NFT и б/у устройства не принимаются.</p>
-        <div class="important-inset"><strong>Когда возможен перевод</strong><p>Для предзаказа, долгосрочной брони товара и перед отправкой доставки сторонними службами.</p></div>
+        <p><strong>Наличными или переводом.</strong></p>
+        <p>При оплате переводом добавляется ${moneyMarkup(transferFeePerItem())} за каждую единицу товара.</p>
+        <p>Криптовалюта, NFT и б/у устройства не принимаются.</p>
       </section>
 
       <section class="important-card important-delivery" aria-labelledby="important-delivery-title">
@@ -1206,7 +1206,7 @@ function renderCustomerOrders(){
  show(`<h2>Заказы</h2><button class="profile-back" data-back-profile>${icons.previousPhoto}В профиль</button>
  ${!state.key?'<p>Откройте магазин через Telegram, чтобы увидеть свои заказы.</p>':''}
  ${state.ordersError?historyError(state.ordersError,'data-retry-orders'):''}
- <div class="customer-order-list">${state.orders.map(order=>`<button class="profile-order customer-order-button" data-customer-order="${order.id}"><div><strong>Заказ #${order.id}</strong><small>${escape(orderStatus(order.status))} · ${reviewDate(order.created_at)}</small></div><strong>${moneyMarkup(order.total+(order.delivery_fee??0))} ${icons.arrow}</strong></button>`).join('')}</div>
+ <div class="customer-order-list">${state.orders.map(order=>`<button class="profile-order customer-order-button" data-customer-order="${order.id}"><div><strong>Заказ #${order.id}</strong><small>${escape(orderStatus(order.status))} · ${reviewDate(order.created_at)}</small></div><strong>${moneyMarkup(order.total+(order.delivery_fee??0)+(order.transfer_fee??0))} ${icons.arrow}</strong></button>`).join('')}</div>
  ${state.ordersLoading?'<p role="status">Загружаем заказы…</p>':state.key&&!state.ordersError&&!state.orders.length?'<p>Заказов пока нет.</p>':''}
  ${state.ordersNext?`<button class="secondary-button" data-more-orders ${state.ordersLoading?'disabled':''}>Показать ещё</button>`:''}`, 'my-orders',false);
 }
@@ -1224,6 +1224,9 @@ function orderMeetingDate(value){
 function orderFulfillment(order){
  return order.delivery?`<p class="order-fulfillment"><strong>${escape(order.delivery)}</strong>${order.address?`<span>${escape(order.address)}</span>`:''}</p>`:'';
 }
+function orderPayment(order){
+ return order.payment_method==='transfer'?'Перевод':'Наличные';
+}
 function renderCustomerOrder(id){
  const state=currentCustomerHistory(),order=state.order?.id===id?state.order:null;
  show(`<h2>Заказ #${id}</h2><button class="profile-back" data-back-customer-orders>${icons.previousPhoto}${state.orderOrigin==='accruals'?'К начислениям':'К заказам'}</button>
@@ -1231,12 +1234,14 @@ function renderCustomerOrder(id){
  ${order?`<p class="customer-order-status">${escape(orderStatus(order.status))} · ${reviewDate(order.created_at)}</p>
  ${orderMeetingDate(order.meeting_date)}
  ${orderFulfillment(order)}
+ <p class="order-payment-note"><strong>Оплата · ${orderPayment(order)}</strong></p>
  <div class="customer-order-items">${order.items.map(item=>`<div><span>${escape(item.name)}<small>${item.quantity} × ${moneyMarkup(item.price)}</small></span><strong>${moneyMarkup(item.quantity*item.price)}</strong></div>`).join('')}</div>
  <div class="customer-order-totals">
   <div><span>Стоимость товаров</span><strong>${moneyMarkup(order.total)}</strong></div>
   ${order.delivery_fee?`<div><span>Доставка по метро</span><strong>${moneyMarkup(order.delivery_fee)}</strong></div>`:''}
+  ${order.transfer_fee?`<div><span>Доплата за перевод</span><strong>+${moneyMarkup(order.transfer_fee)}</strong></div>`:''}
   ${order.balance_spent?`<div><span>${order.status==='cancelled'?'Рубли возвращены':'Списано рублей'}</span><strong>${moneyMarkup(order.balance_spent)}</strong></div>`:''}
-  <div><span>${order.address&&!order.delivery_fee?'К оплате за товары':'К оплате'}</span><strong>${moneyMarkup(order.payable)}</strong></div>
+  <div><span>К оплате</span><strong>${moneyMarkup(order.payable)}</strong></div>
  </div>
  ${order.can_cancel?state.cancelConfirm?`<div class="profile-error"><p>Отменить заказ? Товары вернутся на склад${order.balance_spent?', списанные рубли — на баланс':''}.</p><button class="primary-button" data-confirm-order-cancel="${id}" ${state.cancelling?'disabled':''}>${state.cancelling?'Отменяем…':'Да, отменить'}</button><button class="secondary-button" data-keep-order="${id}" ${state.cancelling?'disabled':''}>Оставить заказ</button></div>`:`<button class="secondary-button customer-cancel-order" data-cancel-customer-order="${id}">Отменить заказ</button>`:''}`:''}`, 'order-detail',false);
 }
@@ -1418,6 +1423,12 @@ function pendingCheckout() {
 }
 function checkoutGoodsTotal() { return checkoutDraft?.items.reduce((sum,item)=>sum+item.price*item.quantity,0) || 0; }
 const checkoutSpendStep = () => data?.balance_spend_step ?? 50;
+const transferFeePerItem = () => data?.transfer_fee_per_item ?? 50;
+function checkoutTransferFee(method) {
+  if (method !== 'transfer') return 0;
+  if (checkoutLocked && Number.isSafeInteger(checkoutDraft.transfer_fee)) return checkoutDraft.transfer_fee;
+  return checkoutDraft.items.reduce((sum, item) => sum + item.quantity, 0) * transferFeePerItem();
+}
 function checkoutBalance() {
   const { key, value } = headerBalanceState;
   return key === (telegram?.initData || '') && Number.isFinite(value) ? value : null;
@@ -1572,6 +1583,11 @@ function refreshCheckoutPayment(editingRubles = false) {
   const disabled = checkoutSubmitting || checkoutLocked;
   refreshCheckoutDate(disabled);
   const deliveryFee = refreshCheckoutFulfillment();
+  $('#checkout-payment-method').disabled = disabled;
+  const method = $('input[name="checkout-payment"]:checked').value;
+  const transferFee = checkoutTransferFee(method);
+  $('#checkout-transfer-row').hidden = method !== 'transfer';
+  $('#checkout-transfer-fee').textContent = '+' + money(transferFee);
   const toggle = $('#checkout-rubles-toggle');
   toggle.disabled = disabled || !max;
   $('#checkout-rubles-fields').hidden = !toggle.checked;
@@ -1587,7 +1603,7 @@ function refreshCheckoutPayment(editingRubles = false) {
   spendHint.hidden = checkoutLocked;
   spendHint.textContent = `Максимум ${money(max)} (до 50% от заказа)`;
   $('#checkout-wallet-amount').textContent = (spent ? '−' : '') + money(spent);
-  $('#checkout-payable').textContent = money(checkoutGoodsTotal()+deliveryFee-spent);
+  $('#checkout-payable').textContent = money(checkoutGoodsTotal()+deliveryFee+transferFee-spent);
 }
 function adjustCheckoutRubles(direction) {
   if (checkoutSubmitting || checkoutLocked || !checkoutDraft || !$('#checkout-rubles-toggle').checked) return;
@@ -1598,6 +1614,17 @@ function editCheckoutRubles(input, editing) {
   if (input.disabled || !checkoutDraft) return;
   checkoutDraft.balance_spend = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : 0;
   refreshCheckoutPayment(editing);
+}
+function checkoutPaymentOptions(draft) {
+  const transfer = draft.payment_method === 'transfer';
+  return `<fieldset class="checkout-fulfillment checkout-payment" id="checkout-payment-method" aria-describedby="checkout-payment-hint">
+    <legend>Способ оплаты</legend>
+    <div class="checkout-choices">
+      <label><input type="radio" name="checkout-payment" value="cash" ${transfer ? '' : 'checked'}>Наличными</label>
+      <label><input type="radio" name="checkout-payment" value="transfer" ${transfer ? 'checked' : ''}>Переводом</label>
+    </div>
+    <p class="checkout-note" id="checkout-payment-hint">Переводом +${money(transferFeePerItem())} за единицу товара</p>
+  </fieldset>`;
 }
 function openCheckout() {
   if (checkoutSubmitting) return;
@@ -1633,6 +1660,7 @@ function openCheckout() {
         <p id="checkout-rubles-limit" class="checkout-note"></p>
       </div>
     </div>
+    ${checkoutPaymentOptions(checkoutDraft)}
     <section id="checkout-summary" class="checkout-summary" aria-label="Итог заказа">
       <dl>
         <div><dt>Получение</dt><dd id="checkout-summary-fulfillment"></dd></div>
@@ -1643,11 +1671,11 @@ function openCheckout() {
         <div><dt>Скидка</dt><dd>${moneyMarkup(0)}</dd></div>
         <div><dt>Списано баллов</dt><dd id="checkout-wallet-amount"></dd></div>
         <div><dt>Доставка</dt><dd id="checkout-delivery-fee"></dd></div>
+        <div id="checkout-transfer-row" hidden><dt>Доплата за перевод</dt><dd id="checkout-transfer-fee"></dd></div>
         <div class="checkout-summary-reward"><dt>Кэшбек</dt><dd>${cashback ? '+' : ''}${moneyMarkup(cashback)}</dd></div>
       </dl>
       <div class="checkout-summary-total"><strong id="checkout-payable-label">Итого</strong><strong id="checkout-payable">${moneyMarkup(total)}</strong></div>
     </section>
-    <p class="checkout-cash-note">${icons.wallet}Оплата только наличными</p>
     <p class="checkout-error" role="alert" hidden></p>
     <button class="primary-button" data-confirm-checkout>${pending ? 'Проверить заказ' : 'Подтвердить'}</button>
     <button class="primary-button secondary-button" data-cancel-checkout>Отмена</button>`, 'checkout');
@@ -1680,6 +1708,8 @@ async function confirmCheckout() {
     draft.delivery_method = method;
     draft.delivery_location = location?.value.trim();
     draft.delivery_fee = method === 'metro' ? metroDeliveryFee() : 0;
+    draft.payment_method = $('input[name="checkout-payment"]:checked').value;
+    draft.transfer_fee = checkoutTransferFee(draft.payment_method);
   }
   const confirm = $('[data-confirm-checkout]'), cancel = $('[data-cancel-checkout]');
   checkoutSubmitting = true; confirm.disabled = true; cancel.disabled = true; confirm.textContent = 'Подтверждаем…'; errorElement.hidden = true;
@@ -1721,9 +1751,11 @@ async function confirmCheckout() {
       show(`<h2>${title}</h2>
         ${orderMeetingDate(order.meeting_date)}
         ${orderFulfillment(order)}
+        <p class="order-payment-note"><strong>Оплата · ${orderPayment(order)}</strong></p>
         ${order.delivery_fee ? `<div class="checkout-subtotal"><span>Доставка по метро</span><strong>${moneyMarkup(order.delivery_fee)}</strong></div>` : ''}
+        ${order.transfer_fee ? `<div class="checkout-subtotal"><span>Доплата за перевод</span><strong>+${moneyMarkup(order.transfer_fee)}</strong></div>` : ''}
         ${order.balance_spent ? `<div class="checkout-subtotal"><span>${cancelled ? 'Возвращено рублей' : 'Оплата рублями'}</span><strong>${moneyMarkup(order.balance_spent)}</strong></div>` : ''}
-        <div class="cart-total"><span>${order.address && !order.delivery_fee ? 'К оплате за товары' : 'К оплате'}</span><strong>${moneyMarkup(order.payable??order.total)}</strong></div>
+        <div class="cart-total"><span>К оплате</span><strong>${moneyMarkup(order.payable??order.total)}</strong></div>
         ${managerId ? `<p class="checkout-manager">Telegram ID менеджера <a href="tg://user?id=${managerId}">${managerId}</a></p>` : ''}
         <button class="primary-button" data-continue>Продолжить покупки${icons.arrow}</button>`, 'checkout');
     } else notify(managerId ? `${title}. Telegram ID менеджера ${managerId}` : title);
@@ -1938,7 +1970,7 @@ $('#detail-content').addEventListener('keydown',event=>{
  stations[next].focus();
 });
 $('#detail-content').addEventListener('change',event=>{
- if(event.target.matches('#checkout-fulfillment input[type="radio"]'))refreshCheckoutPayment();
+ if(event.target.matches('#checkout-fulfillment input[type="radio"], input[name="checkout-payment"]'))refreshCheckoutPayment();
  if(event.target.id==='checkout-rubles-toggle' && !event.target.disabled) {
   if(!event.target.checked)checkoutDraft.balance_spend=0;
   refreshCheckoutPayment();

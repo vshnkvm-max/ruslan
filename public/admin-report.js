@@ -56,7 +56,7 @@ export function inventoryReport({products,orders,sales,transactions}, period='mo
     if(order.status==='cancelled')cancelled++;
     if(order.status!=='completed')continue;
     const before=total.count;
-    entry(order.created_at,order.total+(order.delivery_fee||0)-(order.balance_spent||0),costOf(order.items));
+    entry(order.created_at,order.total+(order.delivery_fee||0)+(order.transfer_fee||0)-(order.balance_spent||0),costOf(order.items));
     if(total.count>before)completed++;
   }
   const salePayments=new Set();

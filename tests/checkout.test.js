@@ -342,6 +342,44 @@ test('quick order decisions cannot overwrite a decision made in another session'
   assert.equal(stock(productId), 5);
 });
 
+test('transfer charges per unit, preserves the fee on retry and includes it in order totals', async () => {
+  const productId = product();
+  const anotherId = product();
+  const initData = signedUser(2017);
+  const payload = {
+    ...bodyFor(productId, 2), init_data:initData, payment_method:'transfer', delivery_method:'metro',
+    delivery_location:'Заельцовская', delivery_fee:100,
+    items:[{product_id:productId,quantity:2,price:200},{product_id:anotherId,quantity:1,price:200}]
+  };
+  const catalog = await request('/storefront','GET');
+  assert.equal(catalog.data.transfer_fee_per_item,50);
+  assert.equal((await request('/storefront/orders','POST',{...payload,payment_method:'unknown'})).status,400);
+  assert.equal((await request('/storefront/orders','POST',{...payload,transfer_fee:100})).status,409);
+  assert.equal(stock(productId),5);
+  const created = await request('/storefront/orders','POST',{...payload,transfer_fee:150});
+  assert.equal(created.status,201);
+  const order = created.data.order;
+  assert.equal(order.payment_method,'transfer');
+  assert.equal(order.transfer_fee,150);
+  assert.equal(order.total,600);
+  assert.equal(order.payable,850);
+  const retried = await request('/storefront/orders','POST',{...payload,payment_method:'cash',transfer_fee:0});
+  assert.equal(retried.status,200);
+  assert.deepEqual(retried.data.order,order);
+  const customerOrder = await request('/storefront/orders/'+order.id,'POST',{init_data:initData});
+  assert.equal(customerOrder.data.order.payable,850);
+  assert.equal(customerOrder.data.order.payment_method,'transfer');
+  const message = app.db.prepare('SELECT messages FROM order_notifications WHERE order_id=?').get(order.id).messages;
+  assert.match(message,/ДОПЛАТА ЗА ПЕРЕВОД: 150 ₽/);
+  assert.match(message,/К ОПЛАТЕ: 850 ₽ переводом/);
+  assert.equal((await request('/orders/'+order.id,'PATCH',{status:'completed'},true)).status,200);
+  const {transactions} = (await request('/bootstrap','GET',undefined,true)).data;
+  assert.equal(transactions.find(row=>row.id==='o'+order.id).amount,850);
+  const cash = await request('/storefront/orders','POST',{...payload,request_key:randomUUID(),payment_method:'cash',transfer_fee:0});
+  assert.equal(cash.status,201);
+  assert.equal(cash.data.order.payable,700);
+});
+
 test('administrator subscriptions receive only new orders and can retry, expire and sign out', async () => {
   const ecdh = createECDH('prime256v1');
   const keys = {p256dh:ecdh.generateKeys().toString('base64url'),auth:randomBytes(16).toString('base64url')};

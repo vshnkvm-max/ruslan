@@ -109,7 +109,15 @@ try {
   assert.match(await page.locator('#checkout-payable').innerText(),/1\s*600/);
   assert.equal(await page.locator('dialog input[type="date"]').count(),0);
   const meetingDate = new Date(Date.now()+86400000).toLocaleDateString('sv-SE',{timeZone:'Europe/Moscow'});
-  assert.ok(await page.getByText('Оплата только наличными',{exact:true}).isVisible());
+  const cash = page.getByRole('radio',{name:'Наличными',exact:true});
+  const transfer = page.getByRole('radio',{name:'Переводом',exact:true});
+  assert.equal(await cash.isChecked(),true);
+  assert.equal(await page.locator('#checkout-transfer-row').isHidden(),true);
+  await transfer.check();
+  assert.match(await page.locator('#checkout-transfer-fee').innerText(),/\+50\s*₽/);
+  assert.match(await page.locator('#checkout-payable').innerText(),/1\s*650/);
+  await cash.check();
+  assert.match(await page.locator('#checkout-payable').innerText(),/1\s*600/);
   await page.locator('[data-confirm-checkout]').click();
   await page.locator('.checkout-error:not([hidden])').filter({hasText:'Выберите дату встречи'}).waitFor();
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM orders').get().n,0);
@@ -208,7 +216,7 @@ try {
   await admin.getByRole('columnheader',{name:'Дата встречи',exact:true}).waitFor();
   await orderRow.getByRole('cell',{name:displayMeetingDate,exact:true}).waitFor();
   assert.equal(await orderRow.locator('.order-destination').innerText(),streetAddress);
-  const telegramLink = {name:'Telegram ID 97531',exact:true};
+  const telegramLink = {name:/Тестовый Покупатель.*Telegram ID 97531/};
   assert.equal(await orderRow.getByRole('link',telegramLink).getAttribute('href'),'tg://resolve?domain=testbuyer');
   await admin.setViewportSize({width:320,height:780});
   assert.equal(await orderRow.evaluate(row=>getComputedStyle(row).display),'grid');
@@ -220,7 +228,7 @@ try {
   assert.match(await admin.locator('.modal').innerText(), /Тестовый Покупатель/);
   assert.match(await admin.locator('.modal').innerText(), /Не задан ORDER_BOT_TOKEN/);
   await admin.locator('.modal').getByText(displayMeetingDate,{exact:true}).waitFor();
-  assert.match(await admin.locator('.modal .order-destination').innerText(),/Доставка по адресу · ул\. Ленина, 10/);
+  assert.match(await admin.locator('.order-detail-fulfillment').innerText(),/ул\. Ленина, 10/);
   await admin.locator('#order-status').selectOption('cancelled'); await admin.locator('#order-form [type=submit]').click();
   await admin.locator('.modal').waitFor({ state: 'detached' }); assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock, 3);
   assert.equal(db.prepare('SELECT balance FROM customers WHERE telegram_id=97531').get().balance,840);
@@ -300,22 +308,27 @@ try {
       const style=getComputedStyle(node);
       return [style.fontFamily,style.fontSize,style.fontWeight,style.lineHeight];
     }));
-  assert.equal(headings.length,3);
-  assert.deepEqual(headings,[headings[0],headings[0],headings[0]]);
+  assert.equal(headings.length,4);
+  assert.ok(headings.every(heading=>JSON.stringify(heading)===JSON.stringify(headings[0])));
   const sheetScroll = await page.locator('dialog').evaluate(element=>{
     const style=getComputedStyle(element);
     return [style.overflowX,style.overflowY,style.overscrollBehaviorX,style.touchAction,element.scrollWidth===element.clientWidth];
   });
   assert.deepEqual(sheetScroll,['hidden','auto','none','pan-y',true]);
+  await transfer.check();
+  assert.match(await page.locator('#checkout-transfer-fee').innerText(),/\+100\s*₽/);
+  assert.match(await page.locator('#checkout-payable').innerText(),/4\s*750/);
   await page.locator('[data-confirm-checkout]').click();
   await page.getByRole('heading',{name:'Заказ #3 принят',exact:true}).waitFor();
+  assert.match(await page.locator('.order-payment-note').innerText(),/Перевод/);
+  assert.equal(db.prepare('SELECT transfer_fee FROM orders WHERE id=3').get().transfer_fee,100);
   assert.equal(await page.locator('.order-fulfillment').innerText(),'Самовывоз');
   assert.deepEqual(db.prepare('SELECT name FROM order_items WHERE order_id=3 ORDER BY id').all().map(row=>row.name),['Тестовый товар — Ягода','Тестовый товар — Мята']);
   assert.deepEqual(db.prepare('SELECT price FROM order_items WHERE order_id=3 ORDER BY id').all().map(row=>row.price),[2400,2250]);
   assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock,4);
   await admin.goto(base+'/#orders');
   await admin.locator('[data-action=order-detail][data-id="1"]').first().click();
-  assert.match(await admin.locator('.modal .order-line').filter({hasText:'Доставка по метро'}).innerText(),/100\s*₽/);
+  assert.match(await admin.locator('.order-detail-fees > div').filter({hasText:'Доставка'}).innerText(),/100\s*₽/);
   assert.match(await admin.locator('.modal .order-total').innerText(),/1\s*700/);
   await admin.locator('#order-status').selectOption('completed');
   await admin.locator('#order-form [type=submit]').click();
@@ -331,6 +344,6 @@ try {
   assert.match(await page.locator('.customer-order-totals').innerText(),/Доставка по метро\s+100\s*₽/);
   assert.match(await page.locator('.customer-order-totals').innerText(),/К оплате\s+1\s*700\s*₽/);
   assert.deepEqual(errors, []);
-  console.log('PASS: mobile checkout, pickup and delivery details, manager contact, wallet payments and refunds, retry, flavors, meeting date, cash notice, cashback and order history');
+  console.log('PASS: mobile checkout, pickup and delivery details, manager contact, wallet payments and refunds, retry, flavors, meeting date, transfer surcharge, cashback and order history');
   await context.close();
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); rmSync(directory, { recursive: true, force: true }); }

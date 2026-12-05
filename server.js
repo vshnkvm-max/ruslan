@@ -10,7 +10,7 @@ import { sendJson } from './lib/http-response.js';
 import { createInventoryDocuments } from './lib/inventory-documents.js';
 import { flavorKey, flavorName, readProductFlavors, serializeProductFlavors, validateFlavorPrice, writeProductFlavors } from './lib/product-flavors.js';
 import { recordProductView } from './lib/product-views.js';
-import { createStorefrontOrders, orderBalanceSpendStep, orderCashbackPercent, orderMetroDeliveryFee, orderMetroLines } from './lib/storefront-orders.js';
+import { createStorefrontOrders, orderBalanceSpendStep, orderCashbackPercent, orderMetroDeliveryFee, orderMetroLines, orderTransferFeePerItem } from './lib/storefront-orders.js';
 import { createStorefrontReferrals } from './lib/storefront-referrals.js';
 import { createOrderNotifier } from './lib/order-notifications.js';
 import { createOrderPush } from './lib/order-push.js';
@@ -207,7 +207,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           delete shop.managerTelegramId;
           const catalog=productImages.serializeAll(db.prepare('SELECT id,name,sku,category,price,stock,image,description,short_description,image_fit,flavors,flavor_details FROM products WHERE active=1 AND visible=1 AND stock>0 AND deleted=0 ORDER BY sort_order,id DESC').all(),true)
             .map(product=>serializeProductFlavors(product,{storefront:true})).filter(Boolean);
-          return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:orderCashbackPercent,metro_delivery_fee:orderMetroDeliveryFee,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog,banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
+          return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:orderCashbackPercent,metro_delivery_fee:orderMetroDeliveryFee,transfer_fee_per_item:orderTransferFeePerItem,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog,banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
         }
         if(path==='/api/storefront/referrals'&&method==='POST')return json(res,200,referrals.view(await body(req)));
         if(path==='/api/storefront/reviews'&&method==='GET'){
