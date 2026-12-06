@@ -57,7 +57,8 @@ function imageValue(value, allowLegacy=false) {
  return value;
 }
 
-export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend}={}) {
+export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',profileBotToken=process.env.PROFILE_BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend}={}) {
+  const profileToken=botToken||profileBotToken;
   const db=openDatabase(dbPath);
   const productImages=createProductImages(db,imageValue,fail);
   const documents=createInventoryDocuments(db,{fail,str,num,bool,token});
@@ -66,9 +67,9 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   const referrals=createStorefrontReferrals(db,{botToken,fail,settings:()=>getSettings('referral'),botUsername:()=>getSettings('shop').botUsername||'gas_shop_vape_bot'});
   const orderPush=createOrderPush(db,{fail,send:pushSend});
   const storefrontOrders=createStorefrontOrders(db,{botToken,fail,referrals,enqueuePush:orderPush.enqueue});
-  const customerHistory=createCustomerHistory(db,{botToken,fail,orders:storefrontOrders});
+  const customerHistory=createCustomerHistory(db,{botToken:profileToken,fail,orders:botToken?storefrontOrders:null});
   const customerBalances=createCustomerBalances(db,{fail,num,str});
-  const reviewMedia=createReviewMedia(db,{directory:resolve(dirname(dbPath),'review-media'),botToken,fail});
+  const reviewMedia=createReviewMedia(db,{directory:resolve(dirname(dbPath),'review-media'),botToken:profileToken,fail});
   const storefrontReviews=createStorefrontReviews(db,{botToken,fail,serialize:rows=>reviewMedia.serialize(rows,{publicView:true})});
   const notifier=createOrderNotifier(db,{token:orderBotToken,chatId:orderChatId,usernames:orderManagerUsernames,fetchImpl:telegramFetch});
   function createProduct(b) {
@@ -230,8 +231,8 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           return json(res,201,{media:file});
         }
         if(['/api/storefront/profile','/api/storefront/balance'].includes(path)&&method==='POST') {
-          if(!botToken)fail(503,'Профиль временно недоступен.');
-          const b=await body(req),user=verifiedTelegramUser(b.init_data,botToken);
+          if(!profileToken)fail(503,'Профиль временно недоступен.');
+          const b=await body(req),user=verifiedTelegramUser(b.init_data,profileToken);
           if(!user)fail(401,'Откройте магазин заново через Telegram, чтобы загрузить профиль.');
           if(path==='/api/storefront/balance')return json(res,200,{balance:loadStorefrontBalance(db,user.id)});
           if(b.reviews_before!==undefined&&(!Number.isSafeInteger(b.reviews_before)||b.reviews_before<=0))fail(400,'Неверная страница отзывов.');

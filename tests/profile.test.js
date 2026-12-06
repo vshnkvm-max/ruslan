@@ -47,3 +47,26 @@ test('new or removed customers get an empty profile without creating customer re
   app.db.prepare('UPDATE customers SET deleted=1 WHERE telegram_id=202').run();
   assert.deepEqual((await profile({init_data:signedProfileUser(202)})).data,fresh);
 });
+
+test('a profile token can authenticate read-only profile and history requests',async t=>{
+  const instance=createApp({dbPath:join(directory,'profile-only.db'),botToken:'',profileBotToken});
+  t.after(()=>new Promise(resolve=>instance.server.close(resolve)));
+  insertProfileFixtures(instance.db);
+  instance.db.prepare('UPDATE customers SET balance=75 WHERE id=1').run();
+  await new Promise(resolve=>instance.server.listen(0,'127.0.0.1',resolve));
+  const origin=`http://127.0.0.1:${instance.server.address().port}`;
+  const post=(path,init_data=signedProfileUser())=>fetch(origin+'/api/storefront/'+path,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init_data})
+  });
+  assert.equal((await post('profile','')).status,401);
+  assert.equal((await (await post('profile')).json()).balance,75);
+  assert.deepEqual(await (await post('balance')).json(),{balance:75});
+  assert.deepEqual(await (await post('balance',signedProfileUser(303))).json(),{balance:0});
+  assert.equal((await (await post('orders/list')).json()).items.length,3);
+  assert.equal((await post('transactions')).status,200);
+  assert.equal((await post('orders/5')).status,404);
+  assert.equal((await (await post('orders/1')).json()).order.can_cancel,false);
+  assert.equal((await post('orders/1/cancel')).status,409);
+  assert.equal((await post('orders')).status,503);
+  assert.equal(instance.db.prepare('SELECT status FROM orders WHERE id=1').get().status,'new');
+});
