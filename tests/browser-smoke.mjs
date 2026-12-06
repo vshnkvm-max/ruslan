@@ -56,6 +56,16 @@ try {
  assert.equal(await page.locator('[data-action=preview],.content-aside').count(),0);
  await page.reload();await page.locator('#shop-form').waitFor();await page.getByRole('button',{name:/Баннеры/}).click();await page.getByRole('heading',{name:'Баннеров пока нет',exact:true}).waitFor();
  const storefront=await page.evaluate(async()=>await (await fetch('/api/storefront')).json());assert.deepEqual(storefront.products,[]);assert.deepEqual(storefront.banners,[]);
+ const emptyShop=await browser.newPage({viewport:{width:480,height:440},reducedMotion:'reduce'});
+ await emptyShop.route('https://telegram.org/**',route=>route.fulfill({contentType:'text/javascript',body:''}));
+ await emptyShop.goto(base+'/miniapp');
+ await emptyShop.getByText('Товары скоро появятся. Загляните чуть позже.').waitFor();
+ await emptyShop.locator('#cart-tab').click();
+ await emptyShop.getByRole('button',{name:'Перейти в каталог',exact:true}).click();
+ await emptyShop.locator('#home-page').waitFor();
+ assert.equal(await emptyShop.evaluate(()=>window.scrollY),0);
+ assert.ok(await emptyShop.locator('.topbar').evaluate(el=>el.getBoundingClientRect().top>=0));
+ await emptyShop.close();
  console.log('PASS: empty default sections, blank settings, disabled referrals, empty storefront and reload');
  // Business scenarios use explicit fixtures only in this temporary test database.
  insertTestFixtures(db);

@@ -1783,6 +1783,13 @@ async function confirmCheckout() {
     if (confirm.isConnected) { confirm.disabled = false; cancel.disabled = false; confirm.textContent = 'Подтвердить'; }
   }
 }
+function scrollToCatalog() {
+  if ($('#products').childElementCount) {
+    $('#catalog').scrollIntoView({ behavior: 'instant', block: 'start' });
+  } else {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+}
 async function navigateToPage(next, { toCatalog = false, profileSection = 'overview' } = {}) {
   if (!['home', 'cart', 'profile'].includes(next)) return;
   const version = ++pageSwitchVersion;
@@ -1793,7 +1800,7 @@ async function navigateToPage(next, { toCatalog = false, profileSection = 'overv
     if (next === 'cart') renderCart();
     if (next === 'profile') renderProfile(profileSection);
     setNav();
-    if (toCatalog) $('#catalog').scrollIntoView({ behavior: 'instant', block: 'start' });
+    if (toCatalog) scrollToCatalog();
     syncTelegramSwipes();
     return;
   }
@@ -1812,8 +1819,8 @@ async function navigateToPage(next, { toCatalog = false, profileSection = 'overv
   activePage = next;
   if (next === 'profile') renderProfile(profileSection);
   setNav();
-  window.scrollTo({ top: pageScroll[next], behavior: 'instant' });
-  if (toCatalog) $('#catalog').scrollIntoView({ behavior: 'instant', block: 'start' });
+  if (toCatalog) scrollToCatalog();
+  else window.scrollTo({ top: pageScroll[next], behavior: 'instant' });
   if (next === 'home') positionCategoryIndicator();
   syncTelegramSwipes();
   if (transferFocus || next === 'profile') target.focus({ preventScroll: true });
