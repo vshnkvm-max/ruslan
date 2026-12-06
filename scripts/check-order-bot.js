@@ -11,17 +11,14 @@ import { telegramApiError, telegramFailure } from '../lib/telegram-errors.js';
 // Read-only diagnostics: no sendMessage, getUpdates, webhook changes or raw Telegram responses.
 export async function checkOrderBot({ environment = process.env, dbPath, fetchImpl = fetch, write = console.log } = {}) {
   const token = environment.ORDER_BOT_TOKEN || '', allowed = managerUsernames(environment.ORDER_MANAGER_USERNAMES);
-  const explicit = /^\d+$/.test(environment.ORDER_CHAT_ID || '');
+  const legacyChat = /^\d+$/.test(environment.ORDER_CHAT_ID || '');
   let healthy = true;
   write('Токен бота заказов: ' + (token ? 'задан (скрыт)' : 'НЕ ЗАДАН'));
   write('Основной BOT_TOKEN: ' + (environment.BOT_TOKEN ? 'задан (скрыт)' : 'НЕ ЗАДАН'));
-  write('Режим: ' + (explicit ? 'ручной ORDER_CHAT_ID; белый список отключён' : 'белый список username'));
-  write('Белый список: ' + (allowed.map(name => '@' + name).join(', ') || 'ПУСТО'));
   if (!token) return false;
   if (token === environment.BOT_TOKEN) {
     write('ОШИБКА: ORDER_BOT_TOKEN совпадает с BOT_TOKEN. Для уведомлений нужен токен отдельного бота.'); healthy = false;
   }
-  if (!explicit && !allowed.length) { write('ОШИБКА: укажите username менеджера в ORDER_MANAGER_USERNAMES.'); healthy = false; }
   async function call(method) {
     const response = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', signal: AbortSignal.timeout(10000) });
     const data = await response.json();
@@ -31,23 +28,33 @@ export async function checkOrderBot({ environment = process.env, dbPath, fetchIm
   try {
     const me = await call('getMe');
     write('Бот уведомлений: ' + (/^[a-z0-9_]{1,32}$/i.test(me?.username || '') ? '@' + me.username : 'подключение подтверждено'));
-    write('Отправьте /start именно этому боту с аккаунта менеджера из белого списка.');
   } catch (error) { write('ОШИБКА: ' + telegramFailure(error, 'getMe')); return false; }
-  try {
-    const webhook = await call('getWebhookInfo');
-    if (webhook?.url) {
-      write('ОШИБКА: у бота включён webhook; приложение не сможет получить /start через getUpdates. Используйте нового отдельного бота без webhook или отключите прежний webhook.'); healthy = false;
-    } else write('Webhook: выключен, получение /start разрешено.');
-  } catch (error) { write('ОШИБКА: ' + telegramFailure(error, 'getWebhookInfo')); healthy = false; }
   const path = dbPath || environment.DB_PATH || (existsSync('/var/lib/gas-shop/shop.db') ? '/var/lib/gas-shop/shop.db' : resolve('.data/shop.db'));
   if (!existsSync(path)) { write('База не найдена. Укажите путь через --db; новая база не создавалась.'); return false; }
   let db;
   try {
     db = new DatabaseSync(path, { readOnly: true });
-    const botKey = createHash('sha256').update(token.split(':')[0]).digest('hex');
-    const registered = db.prepare('SELECT username FROM order_bot_managers WHERE bot_key=?').all(botKey).filter(manager => allowed.includes(manager.username));
-    write('Менеджеров из списка подключено: ' + registered.length);
-    if (!explicit && !registered.length) { write('ТРЕБУЕТСЯ /start от разрешённого аккаунта. Проверьте, что служба загружает /etc/gas-shop.env.'); healthy = false; }
+    const shop = JSON.parse(db.prepare("SELECT value FROM settings WHERE key='shop'").get()?.value || '{}');
+    const direct = Boolean(shop.managerTelegramId) || legacyChat;
+    write('Режим: ' + (shop.managerTelegramId ? 'Telegram ID менеджера из админки' : legacyChat ? 'ручной ORDER_CHAT_ID' : 'белый список username'));
+    write('Менеджеру нужно открыть личный чат с этим ботом и отправить /start.');
+    if (!direct) {
+      write('Белый список: ' + (allowed.map(name => '@' + name).join(', ') || 'ПУСТО'));
+      const botKey = createHash('sha256').update(token.split(':')[0]).digest('hex');
+      const registered = db.prepare('SELECT username FROM order_bot_managers WHERE bot_key=?').all(botKey).filter(manager => allowed.includes(manager.username));
+      write('Менеджеров из списка подключено: ' + registered.length);
+      if (!allowed.length) {
+        write('Укажите Telegram ID менеджера в разделе «Редактирование».'); healthy = false;
+      } else if (!registered.length) {
+        write('ТРЕБУЕТСЯ /start от разрешённого аккаунта. Проверьте, что служба загружает /etc/gas-shop.env.'); healthy = false;
+      }
+      try {
+        const webhook = await call('getWebhookInfo');
+        if (webhook?.url) {
+          write('ОШИБКА: у бота включён webhook. Регистрация по username через getUpdates недоступна.'); healthy = false;
+        } else write('Webhook: выключен, получение /start разрешено.');
+      } catch (error) { write('ОШИБКА: ' + telegramFailure(error, 'getWebhookInfo')); healthy = false; }
+    }
     write('Заказов в очереди: ' + db.prepare('SELECT COUNT(*) AS n FROM order_notifications WHERE delivered_at IS NULL').get().n);
     // Only known safe diagnostics are printed, never arbitrary database error text.
     const failed = db.prepare('SELECT COUNT(*) AS n FROM order_notifications WHERE delivered_at IS NULL AND attempts>0').get().n;

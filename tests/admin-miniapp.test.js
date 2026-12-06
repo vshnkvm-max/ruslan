@@ -208,17 +208,30 @@ test('operators manage reserved orders and post variant stock documents once', a
     assert.equal(list.orders[0].telegram_id,21);
     assert.equal(list.orders[0].total,650);
     assert.equal(list.orders[0].address,'Гагаринская');
+    const {user}=await (await fetch(base+'/api/bootstrap',{headers:{Authorization:'Bearer '+session}})).json();
+    const saveManager=managerTelegramId=>fetch(base+'/api/settings/shop',{
+      method:'PATCH',headers:{Authorization:'Bearer '+session,'Content-Type':'application/json','X-CSRF-Token':user.csrf},
+      body:JSON.stringify({managerTelegramId})
+    });
+    assert.equal((await saveManager('84')).status,200);
     await notifier.flush();
     await notifier.flush();
     assert.equal(messages.length,1);
     assert.equal(messages[0].url,`https://api.telegram.org/bot${orderBotToken}/sendMessage`);
-    assert.equal(messages[0].body.chat_id,'76');
+    assert.equal(messages[0].body.chat_id,'84');
     await run('order',{id:order.id,from:'new',status:'accepted'});
     assert.deepEqual(await alerts(),{ids:[]});
     await run('order',{id:order.id,from:'new',status:'cancelled'},409);
     await run('order',{id:order.id,from:'accepted',status:'cancelled'});
     await run('order',{id:order.id,from:'accepted',status:'cancelled'});
     assert.equal(stock(id),6);
+
+    assert.equal((await saveManager('85')).status,200);
+    const next=await send('storefront/orders',{...checkout,request_key:'telegram-admin-next-test-order'},201);
+    await notifier.flush();
+    await notifier.flush();
+    assert.deepEqual(messages.map(message=>message.body.chat_id),['84','85']);
+    assert.match(messages[1].body.text,new RegExp('^Заказ #'+next.order.id+'\\n'));
 
     const report=await send('admin-miniapp/report',{});
     assert.equal(report.suppliers[0].name,'Маяк');

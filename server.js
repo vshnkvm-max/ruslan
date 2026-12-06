@@ -71,7 +71,8 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   const customerBalances=createCustomerBalances(db,{fail,num,str});
   const reviewMedia=createReviewMedia(db,{directory:resolve(dirname(dbPath),'review-media'),botToken:profileToken,fail});
   const storefrontReviews=createStorefrontReviews(db,{botToken,fail,serialize:rows=>reviewMedia.serialize(rows,{publicView:true})});
-  const notifier=createOrderNotifier(db,{token:orderBotToken,chatId:orderChatId,usernames:orderManagerUsernames,fetchImpl:telegramFetch});
+  const notifier=createOrderNotifier(db,{token:orderBotToken,chatId:orderChatId,usernames:orderManagerUsernames,
+    getManagerChatId:()=>getSettings('shop').managerTelegramId,fetchImpl:telegramFetch});
   function createProduct(b) {
     const key=b.request_key===undefined?null:str(b.request_key,'Ключ товара',80);
     const existing=key?db.prepare('SELECT id,deleted FROM products WHERE create_key=?').get(key):null;

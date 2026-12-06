@@ -60,6 +60,21 @@ test('doctor classifies an invalid token without logging upstream errors', async
   assert.equal(healthy, false); assert.match(output.join('\n'), /не принял токен/); assert.doesNotMatch(output.join('\n'), /SECRET_NOT_FOR_OUTPUT/);
 });
 
+test('doctor uses the manager set in the panel without requiring username registration', async () => {
+  const f = fixture(), output = [], methods = [];
+  try {
+    f.db.prepare("UPDATE settings SET value=json_set(value,'$.managerTelegramId','987654321') WHERE key='shop'").run();
+    const healthy = await checkOrderBot({environment:{ORDER_BOT_TOKEN:token},dbPath:f.path,write:line=>output.push(line),fetchImpl:async url=>{
+      methods.push(url.split('/').at(-1));
+      return Response.json({ok:true,result:{username:'admin_test_bot'}});
+    }});
+    assert.equal(healthy,true);
+    assert.deepEqual(methods,['getMe']);
+    assert.match(output.join('\n'),/Telegram ID менеджера из админки/);
+    assert.doesNotMatch(output.join('\n'),/987654321|SECRET_NOT_FOR_OUTPUT/);
+  } finally { f.close(); }
+});
+
 test('Telegram retry_after is respected and send failures persist a specific safe reason', async () => {
   const f = fixture();
   f.db.prepare("INSERT INTO customers(id,name,username,email,city,joined,referral_code) VALUES (1,'Buyer','','','','now','CODE')").run();

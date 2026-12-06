@@ -90,3 +90,30 @@ test('manual ORDER_CHAT_ID stays compatible and does not poll the bot', async ()
     assert.equal(f.sent[0].chat_id, '303');
   } finally { notifier.stop(); f.close(); }
 });
+
+test('a manager saved while an earlier notification is sending gets every part still queued', async () => {
+  const f = fixture();
+  let release, manager = '303';
+  const response = new Promise(resolve => { release = resolve; });
+  const notifier = createOrderNotifier(f.db, {
+    token:f.options.token, getManagerChatId:() => manager,
+    fetchImpl:async (url,options) => {
+      assert.ok(url.endsWith('/sendMessage'));
+      const body = JSON.parse(options.body);
+      f.sent.push(body);
+      if (body.chat_id === '303') await response;
+      return Response.json({ok:true,result:{message_id:f.sent.length}});
+    }
+  });
+  try {
+    f.db.prepare('UPDATE order_notifications SET messages=? WHERE order_id=1').run(JSON.stringify(['Part one','Part two']));
+    const inFlight = notifier.flush();
+    manager = '304';
+    release();
+    await inFlight;
+    await notifier.flush();
+    assert.deepEqual(f.sent.map(({chat_id,text})=>[chat_id,text.split('\n')[0]]),[
+      ['303','Part one'], ['304','Part one'], ['304','Part two']
+    ]);
+  } finally { notifier.stop(); f.close(); }
+});
