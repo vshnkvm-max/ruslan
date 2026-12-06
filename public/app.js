@@ -232,7 +232,7 @@ function embeddedNav(){
  const link=(key,label,glyph)=>`<a href="#${key}" ${state.page===key?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span></a>`;
  return `<nav class="tg-admin-nav" aria-label="Быстрые разделы">
   ${link('statistics','Аналитика','chart')}${link('products','Товары','box')}
-  <button type="button" class="tg-admin-create" data-action="create-document" aria-label="Создать документ" aria-haspopup="dialog">${icon('plus')}</button>
+  <button type="button" class="tg-admin-create" data-action="create-document" aria-label="Создать" aria-haspopup="dialog">${icon('plus')}</button>
   ${link('orders','Заказы','bag')}
   <button type="button" data-action="open-nav" aria-controls="admin-sidebar" aria-expanded="false">${icon('more')}<span>Ещё</span></button>
  </nav>`;
@@ -972,7 +972,12 @@ document.addEventListener('click',async event=>{
   }
   else if(action==='page'||action==='page-next'||action==='page-prev'){state.pageNumber=action==='page'?Number(value):state.pageNumber+(action==='page-next'?1:-1);renderMain();}
   else if(action==='add-product'||action==='edit-product')productModal(id);
-  else if(action==='create-document')openModal('Создать документ','Выберите действие.',`<div class="document-actions">${button('document-sale','Продажа','bag','secondary')}${button('document-purchase','Закупка','box','secondary')}${button('document-writeoff','Списание','trash','secondary')}</div>`);
+  else if(action==='create-document')openModal('Создать','',`<div class="document-actions">
+   ${button('document-sale','Продажа','bag','secondary')}
+   ${button('document-purchase','Закупка','box','secondary')}
+   ${button('document-writeoff','Списание','trash','secondary')}
+   ${button('add-product','Создать товар','plus','secondary')}
+  </div>`);
   else if(action==='add-customer'||action==='edit-customer')editCustomerModal(id);
   else if(action==='toggle-visibility'||action==='archive-product'){
    const p=state.data.products.find(product=>product.id===id);

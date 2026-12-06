@@ -86,6 +86,12 @@ try {
  assert.equal(await pageScrolls(),true);
  assert.ok(await adminMiniApp.evaluate(()=>document.documentElement.clientWidth<innerWidth));
  assert.deepEqual(await barBounds(),catalogBounds);
+ const create=adminNav.getByRole('button',{name:'Создать',exact:true});
+ await create.click();
+ await adminMiniApp.getByRole('dialog',{name:'Создать',exact:true}).getByRole('button',{name:'Создать товар',exact:true}).click();
+ await adminMiniApp.getByRole('dialog',{name:'Добавить товар',exact:true}).getByLabel('Название',{exact:true}).waitFor();
+ await adminMiniApp.getByRole('button',{name:'Отмена',exact:true}).click();
+ assert.ok(await create.evaluate(button=>document.activeElement===button));
  await adminNav.getByRole('link',{name:'Товары',exact:true}).click();
  await adminMiniApp.locator('.tg-catalog').waitFor();
  assert.deepEqual(await barBounds(),catalogBounds);
@@ -320,7 +326,7 @@ try {
  console.log('PASS: purchase draft, lines, totals, posting stock once, payment, history and mobile layout');
  for(const [label,type] of [['Списание','expense']]){
   await page.getByRole('button',{name:'Создать документ',exact:true}).click();
-  assert.deepEqual(await page.locator('.document-actions button').allTextContents(),['Продажа','Закупка','Списание']);
+  assert.deepEqual(await page.locator('.document-actions button').allTextContents(),['Продажа','Закупка','Списание','Создать товар']);
   await page.getByRole('button',{name:label,exact:true}).click();
   await page.locator('#transaction-form').waitFor();
   assert.equal(await page.locator('#transaction-form [name=type]').inputValue(),type);
