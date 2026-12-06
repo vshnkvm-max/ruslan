@@ -94,6 +94,8 @@ try {
 
  // Business scenarios use explicit fixtures only in this temporary test database.
  insertTestFixtures(db);
+ db.prepare('UPDATE customers SET username=?,telegram_id=? WHERE id=1').run('BrowserBuyer',900001);
+ db.prepare('UPDATE customers SET username=?,telegram_id=? WHERE id=2').run('',900002);
  const shopDetails={name:'UI store',headline:'UI storefront',description:'Saved description',hours:'10:00–20:00',phone:'+7 900 000-00-00'};
  db.prepare("UPDATE settings SET value=? WHERE key='shop'").run(JSON.stringify({...storefront.shop,...shopDetails}));
  const viewedProducts=db.prepare('SELECT id,name FROM products WHERE active=1 AND visible=1 AND stock>0 AND deleted=0 ORDER BY id LIMIT 11').all();
@@ -203,7 +205,16 @@ try {
  assert.equal(await page.locator('.banner-card').count(),2);
  console.log('PASS: all sections, store information, banner create/upload/reopen/remove/delete');
  await page.locator('nav a[href="#orders"]').click();
+ const firstOrder=page.locator('tbody tr').filter({has:page.getByRole('button',{name:'#0001',exact:true})});
+ const secondOrder=page.locator('tbody tr').filter({has:page.getByRole('button',{name:'#0002',exact:true})});
+ assert.equal(await firstOrder.getByRole('link',{name:/@BrowserBuyer/}).getAttribute('href'),'https://t.me/BrowserBuyer');
+ assert.equal(await secondOrder.locator('.order-buyer a').count(),0);
+ assert.doesNotMatch(await page.locator('.orders-table tbody').innerText(),/Telegram ID/);
+ const orderColors=await firstOrder.locator('.order-buyer strong,.order-amount strong').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).color));
+ assert.deepEqual(orderColors,['rgb(237, 241, 242)','rgb(237, 241, 242)']);
  await page.getByRole('button',{name:'#0001',exact:true}).click();
+ assert.equal(await page.getByRole('dialog').getByRole('link',{name:/@BrowserBuyer/}).getAttribute('href'),'https://t.me/BrowserBuyer');
+ assert.doesNotMatch(await page.getByRole('dialog').innerText(),/Telegram ID/);
  await page.getByLabel('Статус заказа',{exact:true}).selectOption('accepted');
  await page.locator('#order-form button[type=submit]').click();await page.locator('.modal').waitFor({state:'detached'});
  const order=await page.locator('tbody tr').filter({has:page.getByRole('button',{name:'#0001',exact:true})}).innerText();assert.match(order,/В работе/);

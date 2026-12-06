@@ -130,16 +130,15 @@ const orderPayable=order=>orderGross(order)-(order.balance_spent||0);
 const orderPayment=order=>order.payment_method==='transfer'?'Перевод':'Наличные';
 function orderTelegramContact(order,withAvatar=false) {
  const username=String(order.username||'').trim().replace(/^@/,'');
- const domain=/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(username)?username:null;
- const id=Number.isSafeInteger(order.telegram_id)&&order.telegram_id>0?order.telegram_id:null;
- const href=domain?`tg://resolve?domain=${domain}`:id?`tg://openmessage?user_id=${id}`:'';
+ const hasUsername=/^[A-Za-z0-9_]{1,32}$/.test(username);
  const person=`${withAvatar?`<span class="avatar" aria-hidden="true">${e(order.customer_name[0])}</span>`:''}
   <span class="order-contact-details"><strong>${e(order.customer_name)}</strong>
-   ${username?`<small>@${e(username)}</small>`:''}
-   ${id?`<small class="order-contact-id">${icon('send')}Telegram ID ${id}</small>`:''}
+   ${hasUsername?`<small class="order-contact-username">@${username}</small>`:''}
   </span>`;
  const classes=withAvatar?'order-contact order-contact-card':'order-contact';
- return href?`<a class="${classes}" href="${href}" ${domain?`data-telegram-domain="${domain}"`:''}>${person}${icon('chevron','order-contact-open')}</a>`:`<div class="${classes}">${person}</div>`;
+ return hasUsername
+  ? `<a class="${classes}" href="https://t.me/${username}" target="_blank" rel="noopener noreferrer" data-telegram-contact>${person}${icon('chevron','order-contact-open')}</a>`
+  : `<div class="${classes}">${person}</div>`;
 }
 const statusLabels={new:'Новый',accepted:'В работе',completed:'Выполнен',cancelled:'Отменён',pending:'На модерации',published:'Опубликован',hidden:'Скрыт'};
 let state={user:null,data:null,page:'products',query:'',filter:'all',category:'all',pageNumber:1,selected:new Set(),customerSelected:new Set(),customerMinSpent:0,customerMinOrders:0,productSort:'manual',contentTab:'info'};
@@ -929,12 +928,12 @@ function setNavigation(open,opener=null){
 }
 document.addEventListener('click',async event=>{
  if(event.target.closest('.sidebar nav a'))setNavigation(false);
- const telegramContact=event.target.closest('a[data-telegram-domain]');
+ const telegramContact=event.target.closest('a[data-telegram-contact]');
  if(telegramContact&&embeddedAdmin&&typeof window.Telegram?.WebApp?.openTelegramLink==='function'){
   try{
-   window.Telegram.WebApp.openTelegramLink('https://t.me/'+telegramContact.dataset.telegramDomain);
+   window.Telegram.WebApp.openTelegramLink(telegramContact.href);
    event.preventDefault();
-  }catch{ /* The link can still open the Telegram client directly. */ }
+  }catch{ /* The HTTPS link still works in a browser. */ }
   return;
  }
  if(event.isTrusted && event.target.closest('nav a[href="#orders"], [data-action="notifications"]'))void enableOrderPush(true);

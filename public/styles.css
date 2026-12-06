@@ -158,11 +158,9 @@ button[data-action="order-detail"]:is(.text-button, .customer-order) { color: #0
   overflow-wrap: anywhere;
 }
 a.order-contact:focus-visible { outline: 2px solid #abc2ff; outline-offset: 2px; }
-a.order-contact:hover .order-contact-id { text-decoration: underline; text-underline-offset: 2px; }
+a.order-contact:is(:hover,:focus-visible) .order-contact-username { text-decoration: underline; text-underline-offset: 2px; }
 .order-contact-details { display: grid; flex: 1; min-width: 0; gap: 2px; }
-.order-contact-details small { color: var(--muted); }
-.order-contact-details .order-contact-id { color: #b7c8e5; }
-.order-contact-id .icon { width: 15px; height: 15px; margin-right: 5px; color: #71bbf8; }
+.order-contact-username { color: #abc2ff; }
 .order-contact-open { width: 14px; height: 14px; color: var(--muted); }
 .order-detail-dialog .modal { width: min(100%, 560px); }
 .order-detail-dialog .modal-header { align-items: center; padding: 14px 16px; }
@@ -592,7 +590,7 @@ a.order-contact:hover .order-contact-id { text-decoration: underline; text-under
   }
   body .purchase-catalog-item.selected { background: #283d3c; border-left-color: var(--accent); }
   body td, body :is(.product-cell strong,.purchase-body label,.purchase-totals > div,.purchase-items-table td strong,
-    .empty h3,.empty-state h3,.products-table .row-edit,.menu-toggle) { color: var(--text); }
+    .empty h3,.empty-state h3,.products-table .row-edit,.menu-toggle,.order-contact-details > strong,.order-amount > strong) { color: var(--text); }
   body :is(.empty,.empty > .icon) { color: var(--muted); }
   body .positive { color: var(--green); }
   body .products-table .product-art, body .row-edit, body .category-label,
@@ -1228,7 +1226,7 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
   .tg-product .tg-photo-controls span { padding-inline: 3px; font-size: 11px; }
   .tg-product-facts li { font-size: var(--phone-copy); }
 
-  .embedded-admin :is(.order-buyer > strong,.order-amount > strong,.review-top .person-cell strong) { color: var(--text); }
+  .embedded-admin .review-top .person-cell strong { color: var(--text); }
   .embedded-admin .review > p { font-size: var(--phone-copy); color: var(--text); line-height: 1.5; }
   .embedded-admin :is(.review-top .person-cell strong,.review-bottom > span,.review-bottom .button) { font-size: var(--phone-caption); }
   .embedded-admin .review-bottom > span { color: var(--muted); }
