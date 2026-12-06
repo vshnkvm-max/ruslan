@@ -489,6 +489,7 @@ a.order-contact:is(:hover,:focus-visible) .order-contact-username { text-decorat
     --text: #edf1f2;
     --muted: #a4b0b9;
     --accent: #9bd9cb;
+    --focus-ring: #abc2ff;
     --green: #8bd3b3;
     background: var(--bg);
   }
@@ -502,24 +503,29 @@ a.order-contact:is(:hover,:focus-visible) .order-contact-username { text-decorat
   body :is(.login-form-side,.statistics-group .metric,.warehouse-statistics .warehouse-values,
     .warehouse-statistics .warehouse-quantity) { background: transparent; }
   body :is(.inventory-brand,.store-card,.login-icon,thead,.toolbar,.panel-tabs-row,.search-field,
-    .metric-icon,.modal-header,.purchase-modal .modal-header,.purchase-catalog,.product-art,.product-photo-tile,
+    .modal-header,.purchase-modal .modal-header,.purchase-catalog,.product-art,.product-photo-tile,
     .product-photo-empty,.photo-tile-image,.account-settings,.purchase-option-grid,.api-endpoint,
-    .customer-summary,.detail-stats > div,.products-table .purchase-quantity-total) {
+    .customer-summary,.detail-stats,.products-table .purchase-quantity-total,.code-chip,.content-tabs button span) {
     background: var(--raised);
     border-color: var(--line);
   }
   body :is(.login-form-wrap h1,.sidebar .inventory-brand,.metric-value,.metric-top,.header-account,
-    .products-table .price,.customers-panel .person-cell strong,.breadcrumb strong,.tab.active,
+    td strong,.products-table .price,.breadcrumb strong,.tab.active,.review > p,.code-chip,
     button[data-action="order-detail"]:is(.text-button,.customer-order)) { color: var(--text); }
   body :is(.muted,.metric-note,.statistics-scope,.login-note,.modal-header p,.cell-note,.breadcrumb,
-    .nav-heading,.table-footer,th,.toolbar select,.search-field > .icon) { color: var(--muted); }
+    .nav-heading,.table-footer,th,.toolbar select,.search-field > .icon,.select-wrap .icon,
+    .login-form-wrap label,.field-hint,.balance-adjustment > small,.product-cell small,.person-cell small,
+    .product-visibility,.purchase-catalog-item small,.review-bottom > span,.content-tabs button span) { color: var(--muted); }
+  body :is(input,textarea)::placeholder { color: var(--muted); opacity: 1; }
+  body :is(button,input,select,textarea,a):focus-visible { outline-color: var(--focus-ring); }
   body input:not([type=checkbox]):not([type=radio]), body select, body textarea {
     background: #15191d;
     color: var(--text);
     border-color: var(--line);
   }
   body .login-form-wrap input { border-color: var(--line) !important; }
-  body :is(input,select,textarea):focus { border-color: var(--accent) !important; }
+  body :is(input,select,textarea):focus { border-color: var(--focus-ring) !important; box-shadow: none; }
+  body :is(.search-field,.select-wrap):focus-within { border-color: var(--focus-ring); }
   body input[type=checkbox] { accent-color: #85bfb4; }
   body :is(.table-scroll,.table-footer,.panel-tabs-row,td,th,.modal-header,.detail-section,.banner-card-bottom) {
     border-color: var(--line);
@@ -529,6 +535,8 @@ a.order-contact:is(:hover,:focus-visible) .order-contact-username { text-decorat
   }
   body :is(.nav-item:hover,.icon-button:hover,.ghost:hover,.secondary:hover) { background: var(--raised); color: var(--text); }
   body .nav-item:is(.active,[aria-current="page"]) { background: #293e3c; color: var(--accent); }
+  body .nav-item .icon, body .nav-item.active .icon { color: inherit; }
+  body .inventory-brand .icon { color: var(--accent); }
   body :is(.primary,.tab.active,.page-button.active) {
     background: #82bfb2;
     color: #142525;
@@ -541,7 +549,16 @@ a.order-contact:is(:hover,:focus-visible) .order-contact-username { text-decorat
   body .tab.active { background: #293e3c; color: var(--accent); }
   body :is(.content-tabs button.active,.statistics-period input) { color: var(--accent); }
   body .content-tabs button.active::after { background: var(--accent); }
+  body .purchase-tabs button { color: var(--muted); }
+  body .purchase-tabs button[aria-selected=true] { border-color: var(--accent); color: var(--accent); }
   body :is(.statistics-group .metrics-grid,.revenue-card,.warehouse-statistics .metric) { background: var(--raised); border-color: var(--line); }
+  body :is(.metric .metric-icon,.topbar .small-avatar,.category-tabs .category-add) {
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--accent);
+  }
+  body :is(.topbar .small-avatar,.category-tabs .category-add):is(:hover,:focus-visible) { background: var(--raised); }
   body .revenue-card.active { background: #263c3a; border-color: #5f9c90; }
   body .revenue-card strong { color: var(--text); }
   body .revenue-card span { color: var(--muted); }
@@ -556,9 +573,12 @@ a.order-contact:is(:hover,:focus-visible) .order-contact-username { text-decorat
   body .badge:is(.cancelled,.hidden) { background: #392c31; color: #e8afb9; }
   body .danger { color: #efaeb9; }
   body :is(.modal-backdrop,.nav-open .sidebar-backdrop) { background: #07090bc2; }
-  body .mobile-records tbody tr, body .mobile-records thead th:has(input,button) {
+  body .mobile-records tbody tr {
     background: var(--surface);
     border-color: var(--line);
+  }
+  @media (max-width: 760px) {
+    body .mobile-records thead th:has(input,button) { background: var(--surface); }
   }
   body .mobile-records td[data-label]::before { color: var(--muted); }
   body .order-open-button { background: #283d3c; color: var(--accent); }
@@ -569,6 +589,7 @@ a.order-contact:is(:hover,:focus-visible) .order-contact-username { text-decorat
   body .form-error { color: #f7b1be; }
   body .purchase-modal .modal-header { border-color: var(--line); }
   body .purchase-items-table .purchase-options > td { background: var(--raised); }
+  body .purchase-items-table .purchase-option-link { color: var(--focus-ring); }
   body .products-table .row-actions [data-action=archive-product] { background: #263b3a; color: var(--accent); }
   body .products-table .product-art { border-color: var(--line); }
   body .stock-value { color: var(--text); }
@@ -589,14 +610,15 @@ a.order-contact:is(:hover,:focus-visible) .order-contact-username { text-decorat
   }
   body .purchase-catalog-item.selected { background: #283d3c; border-left-color: var(--accent); }
   body td, body :is(.product-cell strong,.purchase-body label,.purchase-totals > div,.purchase-items-table td strong,
-    .empty h3,.empty-state h3,.products-table .row-edit,.menu-toggle,.order-contact-details > strong,.order-amount > strong) { color: var(--text); }
+    .empty h3,.empty-state h3,.products-table .row-edit,.menu-toggle,.order-contact-details > strong) { color: var(--text); }
   body :is(.empty,.empty > .icon) { color: var(--muted); }
   body .positive { color: var(--green); }
   body .products-table .product-art, body .row-edit, body .category-label,
-  body :is(.admin-avatar,.small-avatar,.nav-item b,.photo-placeholder) {
+  body :is(.admin-avatar,.nav-item b,.photo-placeholder) {
     background: var(--raised);
     color: var(--accent);
   }
+  body .avatar:is(.color-0,.color-1,.color-2,.color-3) { background: var(--raised); color: var(--text); }
   body .row-delete { background: #392c31; color: #efaeb9; }
   body .revenue-card.active { box-shadow: none; }
   body .stock-value.low { color: #edca92; }
