@@ -159,11 +159,11 @@ export function renderCatalog(data,route,view,helpers,actions) {
     <h1 tabindex="-1">${route.category===null?'Товары':e(categoryName(route.category))}</h1>
     <div class="tg-catalog-toolbar">
       <div class="tg-catalog-search">${icon('search')}<input type="search" id="tg-catalog-search" value="${e(view.search)}" placeholder="Поиск" aria-label="Поиск товаров"></div>
+      <div class="tg-catalog-status" role="group" aria-label="Статус товаров">
+        <button type="button" data-action="catalog-status" data-value="all" aria-pressed="${view.filter!=='archived'}">В работе</button>
+        <button type="button" data-action="catalog-status" data-value="archived" aria-pressed="${view.filter==='archived'}">Архив</button>
+      </div>
       ${actions}
-    </div>
-    <div class="tg-catalog-status" role="group" aria-label="Статус товаров">
-      <button type="button" data-action="catalog-status" data-value="all" aria-pressed="${view.filter!=='archived'}">В работе</button>
-      <button type="button" data-action="catalog-status" data-value="archived" aria-pressed="${view.filter==='archived'}">Архив</button>
     </div>
     <div id="tg-catalog-results">${renderCatalogResults(data,route,view,helpers)}</div>
   </section>`;

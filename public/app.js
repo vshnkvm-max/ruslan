@@ -294,8 +294,8 @@ function productActionsButton() {
 }
 function productStatusFilter() {
  const options=[['all','Товары в работе'],['low','Заканчиваются'],['out','Нет в наличии'],['archived','Архив']];
- return `<select id="product-status-filter" class="compact-select" aria-label="Статус товаров">${options
-  .map(([key,label])=>`<option value="${key}" ${state.filter===key?'selected':''}>${label}</option>`).join('')}</select>`;
+ return `<div class="catalog-status-filter"><select id="product-status-filter" aria-label="Статус товаров">${options
+  .map(([key,label])=>`<option value="${key}" ${state.filter===key?'selected':''}>${label}</option>`).join('')}</select>${icon('down')}</div>`;
 }
 function setProductStatus(value){
  state.filter=value;
@@ -347,7 +347,7 @@ function renderProducts(){
    <button class="icon-button" data-action="manage-categories" aria-label="Управление категориями">${icon('settings')}</button>
    <button class="category-add icon-button" data-action="add-category" aria-label="Добавить категорию">${icon('plus')}</button>
   </div></div>
-  <div class="toolbar">${search('Поиск по товарам…')}<div class="toolbar-right">${productStatusFilter()}${productActionsButton()}</div></div>
+  <div class="toolbar">${search('Поиск по товарам…')}<div class="toolbar-right catalog-toolbar-controls">${productStatusFilter()}${productActionsButton()}</div></div>
   <div class="table-scroll"><table class="products-table mobile-records">
    <thead><tr>
     <th class="check-cell" data-mobile-label="Выбрать все"><input type="checkbox" id="select-all" ${pag.rows.length?'':'disabled'} aria-label="Выбрать товары на странице"></th>
@@ -1113,7 +1113,11 @@ document.addEventListener('change',async event=>{
   finally {submit.disabled=false;}
  }
  if(el.dataset.productOrder){el.disabled=true;try{const n=Number(el.value);if(!Number.isSafeInteger(n)||n<0||n>1000000)throw new Error('Сортировка: целое число от 0 до 1000000.');await mutate(`/products/${el.dataset.productOrder}`,{sort_order:n});}catch(err){toast(err.message,true);renderMain();}finally{el.disabled=false;}}
- if(el.id==='product-status-filter')setProductStatus(el.value);
+ if(el.id==='product-status-filter'){
+  const wasFocused=document.activeElement===el;
+  setProductStatus(el.value);
+  if(wasFocused)$('#product-status-filter')?.focus({preventScroll:true});
+ }
  if(el.id==='customer-status-filter'){state.filter=el.value;state.pageNumber=1;renderMain();}
  if(el.dataset.customerSelect||el.id==='select-all-customers'){
   const inputs=el.id==='select-all-customers'?$$('[data-customer-select]'):[el];
