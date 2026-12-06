@@ -14,7 +14,7 @@ const {server,db}=createApp({dbPath:join(dir,'test.db')});
 db.prepare('INSERT INTO admins (username,password) VALUES (?,?)').run('admin',hashPassword('browser-test-password'));
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base=`http://127.0.0.1:${server.address().port}`;
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage'],ignoreDefaultArgs:['--hide-scrollbars']});
 const page=await browser.newPage({viewport:{width:1440,height:1080},deviceScaleFactor:1});
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
 try {
@@ -66,6 +66,32 @@ try {
  assert.ok(await emptyShop.locator('.topbar').evaluate(el=>el.getBoundingClientRect().top>=0));
  await emptyShop.close();
  console.log('PASS: empty default sections, blank settings, disabled referrals, empty storefront and reload');
+
+ const adminMiniApp=await browser.newPage({viewport:{width:480,height:480},reducedMotion:'reduce'});
+ await adminMiniApp.route('https://telegram.org/**',route=>route.fulfill({contentType:'text/javascript',body:''}));
+ await adminMiniApp.goto(base+'/admin-miniapp#products');
+ await adminMiniApp.addStyleTag({content:'html::-webkit-scrollbar { width: 15px; }'});
+ await adminMiniApp.getByLabel('Логин',{exact:true}).fill('admin');
+ await adminMiniApp.getByLabel('Пароль',{exact:true}).fill('browser-test-password');
+ await adminMiniApp.locator('#login-form button[type=submit]').click();
+ await adminMiniApp.locator('.tg-catalog').waitFor();
+ const adminNav=adminMiniApp.getByRole('navigation',{name:'Быстрые разделы'});
+ const adminBars=adminMiniApp.locator('.topbar,.tg-admin-nav,.tg-admin-create');
+ const barBounds=()=>adminBars.evaluateAll(bars=>bars.map(bar=>bar.getBoundingClientRect().toJSON()));
+ const pageScrolls=()=>adminMiniApp.evaluate(()=>document.documentElement.scrollHeight>innerHeight);
+ assert.equal(await pageScrolls(),false);
+ const catalogBounds=await barBounds();
+ await adminNav.getByRole('link',{name:'Заказы',exact:true}).click();
+ await adminMiniApp.locator('.tg-orders').waitFor();
+ assert.equal(await pageScrolls(),true);
+ assert.ok(await adminMiniApp.evaluate(()=>document.documentElement.clientWidth<innerWidth));
+ assert.deepEqual(await barBounds(),catalogBounds);
+ await adminNav.getByRole('link',{name:'Товары',exact:true}).click();
+ await adminMiniApp.locator('.tg-catalog').waitFor();
+ assert.deepEqual(await barBounds(),catalogBounds);
+ await adminMiniApp.close();
+ console.log('PASS: narrow Telegram admin bars stay fixed when the scrollbar appears or disappears');
+
  // Business scenarios use explicit fixtures only in this temporary test database.
  insertTestFixtures(db);
  const shopDetails={name:'UI store',headline:'UI storefront',description:'Saved description',hours:'10:00–20:00',phone:'+7 900 000-00-00'};

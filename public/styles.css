@@ -787,6 +787,7 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
 .sidebar-close .icon { width: 18px; height: 18px; color: currentColor; }
 
 @media (max-width: 760px) {
+  html:has(body.embedded-admin) { scrollbar-gutter: stable; }
   .embedded-admin {
     --phone-title: clamp(24px, 6.8vw, 32px);
     --phone-section: 17px;
