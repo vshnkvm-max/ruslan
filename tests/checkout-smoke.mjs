@@ -186,8 +186,24 @@ try {
   assert.equal(await metroInput.isHidden(),true);
   await page.locator('[data-confirm-checkout]').click();
   assert.match(await page.locator('.checkout-error').innerText(),/Укажите адрес доставки/);
-  const streetAddress = 'ул. Ленина, 10';
-  await addressInput.fill(streetAddress);
+  const streetAddress = 'улица Ленина, 10';
+  await addressInput.fill('Неизвестный адрес');
+  await page.getByText('Адрес не найден. Можно ввести его вручную.',{exact:true}).waitFor();
+  await addressInput.fill('ленина 10');
+  const suggestions = page.getByRole('listbox',{name:'Адреса Новосибирска'});
+  await suggestions.getByRole('option',{name:streetAddress,exact:true}).waitFor();
+  assert.ok(await suggestions.evaluate(list=>list.scrollWidth<=list.clientWidth));
+  await addressInput.press('ArrowDown');
+  await addressInput.press('Enter');
+  assert.equal(await addressInput.inputValue(),streetAddress);
+  assert.equal(await addressInput.getAttribute('aria-expanded'),'false');
+  assert.equal(await page.locator('#checkout-summary-fulfillment').innerText(),streetAddress);
+  await addressInput.fill('лени');
+  await suggestions.getByRole('option',{name:/^улица Ленина Выбрать дом$/}).tap();
+  assert.equal(await addressInput.inputValue(),'улица Ленина, ');
+  await addressInput.fill('улица Ленина, 10');
+  await suggestions.getByRole('option',{name:streetAddress,exact:true}).tap();
+  assert.equal(await addressInput.inputValue(),streetAddress);
   await page.route('**/api/storefront/orders', async route => { await route.fetch(); await route.abort('failed'); });
   await page.locator('[data-confirm-checkout]').click(); await page.locator('.checkout-error:not([hidden])').waitFor();
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM orders').get().n, 2);
@@ -204,7 +220,7 @@ try {
   assert.equal(await increaseRubles.isDisabled(),true);
   assert.equal(await decreaseRubles.isDisabled(),true);
   await page.locator('[data-confirm-checkout]').click(); await page.getByRole('heading', { name: 'Заказ #2 принят', exact: true }).waitFor();
-  assert.match(await page.locator('.order-fulfillment').innerText(),/Доставка по адресу\s+ул\. Ленина, 10/);
+  assert.match(await page.locator('.order-fulfillment').innerText(),/Доставка по адресу\s+улица Ленина, 10/);
   await manager.getByRole('link', {name:managerId, exact:true}).waitFor();
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM orders').get().n, 2); assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock, 2);
 
@@ -228,7 +244,7 @@ try {
   assert.match(await admin.locator('.modal').innerText(), /Тестовый Покупатель/);
   assert.match(await admin.locator('.modal').innerText(), /Не задан ORDER_BOT_TOKEN/);
   await admin.locator('.modal').getByText(displayMeetingDate,{exact:true}).waitFor();
-  assert.match(await admin.locator('.order-detail-fulfillment').innerText(),/ул\. Ленина, 10/);
+  assert.match(await admin.locator('.order-detail-fulfillment').innerText(),/улица Ленина, 10/);
   await admin.locator('#order-status').selectOption('cancelled'); await admin.locator('#order-form [type=submit]').click();
   await admin.locator('.modal').waitFor({ state: 'detached' }); assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock, 3);
   assert.equal(db.prepare('SELECT balance FROM customers WHERE telegram_id=97531').get().balance,840);

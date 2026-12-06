@@ -333,7 +333,7 @@ window.addEventListener('scroll',syncTelegramSwipes,{passive:true});
 function resetSheetGesture(){sheetGesture=null;const dialog=$('#details');dialog.style.removeProperty('transform');delete dialog.dataset.dragging;}
 function startSheetGesture(x,y,target,pointerId=null){
  const dialog=$('#details');
- if(!dialog.open||!bottomSheetViews.has(dialog.dataset.view)||dialog.dataset.closing||target.closest('button,a,input,textarea,select'))return;
+ if(!dialog.open||!bottomSheetViews.has(dialog.dataset.view)||dialog.dataset.closing||target.closest('button,a,input,textarea,select,[role="listbox"]'))return;
  if(dialog.scrollTop>1&&!target.closest('.sheet-handle'))return;
  sheetGesture={x,y,dy:0,axis:null,dragging:false,time:performance.now(),samples:[],version:modalVersion,pointerId};
 }
@@ -1547,7 +1547,12 @@ function checkoutFulfillment(draft) {
       ${checkoutMetroPicker(station)}
       <div class="checkout-location" id="checkout-address-location" hidden>
         <label for="checkout-address">Адрес доставки</label>
-        <input id="checkout-address" type="text" autocomplete="street-address" maxlength="300" value="${mode === 'address' ? escape(draft.delivery_location) : ''}" aria-describedby="checkout-address-price" required>
+        <input id="checkout-address" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false"
+          aria-controls="checkout-address-options" aria-describedby="checkout-address-price" autocomplete="off"
+          placeholder="Улица и дом в Новосибирске" maxlength="300" value="${mode === 'address' ? escape(draft.delivery_location) : ''}" required>
+        <ul id="checkout-address-options" class="checkout-address-options" role="listbox" aria-label="Адреса Новосибирска" hidden></ul>
+        <span class="checkout-note" id="checkout-address-status" role="status"></span>
+        <a class="checkout-note checkout-address-source" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
         <span class="checkout-note" id="checkout-address-price">Стоимость доставки рассчитывается отдельно.</span>
       </div>
     </fieldset>
@@ -1679,6 +1684,12 @@ function openCheckout() {
     <p class="checkout-error" role="alert" hidden></p>
     <button class="primary-button" data-confirm-checkout>${pending ? 'Проверить заказ' : 'Подтвердить'}</button>
     <button class="primary-button secondary-button" data-cancel-checkout>Отмена</button>`, 'checkout');
+  const address = $('#checkout-address');
+  import('./checkout-address.js').then(({ mountCheckoutAddress }) => {
+    if (address.isConnected) mountCheckoutAddress(address);
+  }).catch(() => {
+    if (address.isConnected) $('#checkout-address-status').textContent = 'Подсказки недоступны. Можно ввести адрес вручную.';
+  });
   refreshCheckoutPayment();
   void loadHeaderBalance(true);
 }

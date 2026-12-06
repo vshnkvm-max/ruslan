@@ -296,6 +296,32 @@ dialog[data-view="checkout"] h2 { color: #21182a; font-weight: 800; }
 .checkout-pickup-address { padding: 11px 12px; border-radius: 12px; background: #f8edf2; color: #624352; line-height: 1.45; }
 .checkout-location { margin: 12px 0 0; }
 .checkout-location .checkout-note { font-weight: 400; }
+.checkout-address-options {
+  max-height: min(230px, 35dvh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #dfd0d8;
+  border-radius: 12px;
+  background: #fff;
+  color: #382f35;
+  list-style: none;
+}
+.checkout-address-options li {
+  display: grid;
+  align-content: center;
+  min-height: 44px;
+  padding: 7px 12px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.checkout-address-options li + li { border-top: 1px solid #eee4ea; }
+.checkout-address-options li[aria-selected="true"] { background: #fff0f3; }
+.checkout-address-options small { color: #76636c; font-size: 12px; }
+#checkout-address-status:empty { display: none; }
+.checkout-address-source { width: fit-content; text-underline-offset: 2px; text-decoration: underline; }
 dialog .order-meeting-date, dialog .checkout-manager, dialog .order-fulfillment, dialog .order-payment-note {
   display: flex;
   align-items: center;
