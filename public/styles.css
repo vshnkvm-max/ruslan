@@ -161,7 +161,6 @@ a.order-contact:focus-visible { outline: 2px solid #abc2ff; outline-offset: 2px;
 a.order-contact:is(:hover,:focus-visible) .order-contact-username { text-decoration: underline; text-underline-offset: 2px; }
 .order-contact-details { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .order-contact-username { color: #abc2ff; }
-.order-contact-open { width: 14px; height: 14px; color: var(--muted); }
 .order-detail-dialog .modal { width: min(100%, 560px); }
 .order-detail-dialog .modal-header { align-items: center; padding: 14px 16px; }
 .order-detail-dialog .modal-header h2 { font-size: clamp(22px,6.6vw,29px); }

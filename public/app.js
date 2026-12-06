@@ -137,7 +137,7 @@ function orderTelegramContact(order,withAvatar=false) {
   </span>`;
  const classes=withAvatar?'order-contact order-contact-card':'order-contact';
  return hasUsername
-  ? `<a class="${classes}" href="https://t.me/${username}" target="_blank" rel="noopener noreferrer" data-telegram-contact>${person}${icon('chevron','order-contact-open')}</a>`
+  ? `<a class="${classes}" href="https://t.me/${username}" target="_blank" rel="noopener noreferrer" data-telegram-contact>${person}</a>`
   : `<div class="${classes}">${person}</div>`;
 }
 const statusLabels={new:'Новый',accepted:'В работе',completed:'Выполнен',cancelled:'Отменён',pending:'На модерации',published:'Опубликован',hidden:'Скрыт'};
