@@ -104,8 +104,8 @@ h1,h2,h3{letter-spacing:-.025em}button:focus-visible,a:focus-visible{outline-col
 .category-manager > div { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #e7edf4; padding: 10px 0; }
 .category-manager strong { flex: 1; overflow-wrap: anywhere; }
 .category-manager span { color: #8494a6; font-size: 12px; }
-.purchase-back { margin: 10px 0; }
-#purchase-catalog-list h3 { font-size: 14px; margin: 12px 0; overflow-wrap: anywhere; }
+.purchase-back { margin: 10px 14px 0; }
+#purchase-catalog-list h3 { font-size: 14px; margin: 16px 14px 8px; overflow-wrap: anywhere; }
 
 .category-manager [draggable=true] { cursor: grab; }
 .category-manager [draggable=true]:active { cursor: grabbing; }
@@ -769,9 +769,9 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
     width: min(590px, 92vw);
     max-height: 100dvh;
     border-radius: 17px 0 0 17px;
+    scrollbar-gutter: stable;
     animation: catalog-drawer-in 200ms ease-out;
   }
-  .catalog-drawer-static .modal { animation: none; }
   .catalog-drawer .modal-header { position: sticky; top: 0; z-index: 3; }
   .catalog-drawer .modal-header h2 { font-size: 23px; overflow-wrap: anywhere; }
 }

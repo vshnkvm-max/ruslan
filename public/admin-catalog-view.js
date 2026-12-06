@@ -106,6 +106,12 @@ function renderHistory(data,id) {
     </li>`).join('')}</ul>`;
 }
 
+export function renderProductTab(data,product,tab,{icon}) {
+  if(tab==='history')return renderHistory(data,product.id);
+  if(tab==='reviews')return renderReviews(data,product);
+  return renderOptions(product,{icon});
+}
+
 export function renderProductDetails(data,product,view,{icon,artwork},showHeading=true) {
   const photos=product.images?.length?product.images:[product.image];
   const index=Math.max(0,Math.min(view.photo,photos.length-1));
@@ -144,7 +150,7 @@ export function renderProductDetails(data,product,view,{icon,artwork},showHeadin
     <div class="tg-product-tabs" role="group" aria-label="Карточка товара">
       ${tabs.map(([key,label])=>`<button type="button" data-action="catalog-product-tab" data-value="${key}" aria-pressed="${view.tab===key}">${label}</button>`).join('')}
     </div>
-    ${view.tab==='history'?renderHistory(data,product.id):view.tab==='reviews'?renderReviews(data,product):renderOptions(product,{icon})}`;
+    <div class="catalog-product-tab-content">${renderProductTab(data,product,view.tab,{icon})}</div>`;
 }
 
 export function renderCatalog(data,route,view,helpers,actions) {

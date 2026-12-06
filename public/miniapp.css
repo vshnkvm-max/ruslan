@@ -119,6 +119,7 @@ dialog:is([data-view="important"],[data-view="reviews"],[data-view="review-form"
 .important-info li::marker { color: var(--info-accent); }
 .important-footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid #98657626; color: #78636d; }
 .important-footer p { font-size: 13px; }
+.important-footer a { color: inherit; text-underline-offset: 2px; text-decoration: underline; }
 dialog .photo { margin-top: 18px; }
 .review { border-bottom: 1px solid #eee; padding: 14px 0; }
 .review strong { color: var(--red); letter-spacing: 2px; }
@@ -321,7 +322,6 @@ dialog[data-view="checkout"] h2 { color: #21182a; font-weight: 800; }
 .checkout-address-options li[aria-selected="true"] { background: #fff0f3; }
 .checkout-address-options small { color: #76636c; font-size: 12px; }
 #checkout-address-status:empty { display: none; }
-.checkout-address-source { width: fit-content; text-underline-offset: 2px; text-decoration: underline; }
 dialog .order-meeting-date, dialog .checkout-manager, dialog .order-fulfillment, dialog .order-payment-note {
   display: flex;
   align-items: center;

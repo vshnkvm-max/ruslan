@@ -1,6 +1,6 @@
 import { inventoryReport, periods, reportToday } from './admin-report.js';
 import { statisticsChart } from './admin-report-view.js';
-import { catalogHref, catalogRoute, renderCatalog, renderCatalogResults, renderProductDetails } from './admin-catalog-view.js';
+import { catalogHref, catalogRoute, renderCatalog, renderCatalogResults, renderProductDetails, renderProductTab } from './admin-catalog-view.js';
 
 const $ = (selector, root=document) => root.querySelector(selector);
 const e = value => String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
@@ -546,10 +546,14 @@ function openProductCard(id){
  if(!product){closeModal();return;}
  if(productCard?.id!==id)productCard={id,tab:'options',photo:0};
  const existing=$('.catalog-drawer .modal');
- const scrollTop=existing?.scrollTop||0;
  const content=renderProductDetails(state.data,product,productCard,catalogHelpers,false);
- openModal(product.name,'',content,false,existing?'catalog-drawer catalog-drawer-static':'catalog-drawer');
- $('.catalog-drawer .modal').scrollTop=scrollTop;
+ if(existing){
+  const {scrollTop}=existing;
+  $('#modal-title',existing).textContent=product.name;
+  $('.modal-content',existing).innerHTML=content;
+  existing.scrollTop=scrollTop;
+  existing.focus({preventScroll:true});
+ }else openModal(product.name,'',content,false,'catalog-drawer');
 }
 function redrawProductCard(){
  if(productCard)openProductCard(productCard.id);
@@ -954,8 +958,14 @@ document.addEventListener('click',async event=>{
   }
   else if(action==='open-product')openProductCard(id);
   else if(action==='catalog-product-tab'){
-   (productCard||mobileCatalog).tab=value;redrawProductCard();
-   $(`[data-action="catalog-product-tab"][data-value="${value}"]`)?.focus({preventScroll:true});
+   const view=productCard||mobileCatalog;
+   const productId=productCard?.id??catalogRoute(location.hash).id;
+   const product=state.data.products.find(p=>p.id===productId);
+   if(!product||view.tab===value)return;
+   view.tab=value;
+   const tabs=el.closest('.tg-product-tabs');
+   for(const tab of $$('[data-action="catalog-product-tab"]',tabs))tab.setAttribute('aria-pressed',String(tab===el));
+   tabs.nextElementSibling.innerHTML=renderProductTab(state.data,product,value,catalogHelpers);
   }
   else if(action==='catalog-photo'){
    (productCard||mobileCatalog).photo+=Number(el.dataset.step);redrawProductCard();

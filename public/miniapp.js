@@ -1110,7 +1110,11 @@ function openInfo(type) {
         <p>При серьёзном нарушении правил возможны <strong>обнуление баланса и блокировка</strong>.</p>
       </section>
 
-      <footer class="important-footer"><p>❤️ Спасибо, что нашли время ознакомиться с этой информацией. Это первый и самый важный шаг к комфортному и долгосрочному взаимодействию.</p><p><strong>С уважением, GAS 😁</strong></p></footer>
+      <footer class="important-footer">
+        <p>❤️ Спасибо, что нашли время ознакомиться с этой информацией. Это первый и самый важный шаг к комфортному и долгосрочному взаимодействию.</p>
+        <p><strong>С уважением, GAS 😁</strong></p>
+        <p>Адресные данные © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></p>
+      </footer>
     </div>`, 'important');
     return;
   }
@@ -1552,7 +1556,6 @@ function checkoutFulfillment(draft) {
           placeholder="Улица и дом в Новосибирске" maxlength="300" value="${mode === 'address' ? escape(draft.delivery_location) : ''}" required>
         <ul id="checkout-address-options" class="checkout-address-options" role="listbox" aria-label="Адреса Новосибирска" hidden></ul>
         <span class="checkout-note" id="checkout-address-status" role="status"></span>
-        <a class="checkout-note checkout-address-source" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
         <span class="checkout-note" id="checkout-address-price">Стоимость доставки рассчитывается отдельно.</span>
       </div>
     </fieldset>

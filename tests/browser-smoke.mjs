@@ -230,8 +230,15 @@ try {
  await page.waitForFunction(id=>document.querySelector(`[data-product-order="${id}"]`)?.value==='42'&&!document.querySelector(`[data-product-order="${id}"]`)?.disabled,sortId);
  await page.reload();await page.locator(`[data-product-order="${sortId}"]`).waitFor();assert.equal(await page.locator(`[data-product-order="${sortId}"]`).inputValue(),'42');
  await page.locator('[data-action=open-product]').first().click();
- await page.getByRole('button',{name:'Отзывы',exact:true}).click();
- assert.equal(await page.getByRole('button',{name:'Отзывы',exact:true}).getAttribute('aria-pressed'),'true');
+ const drawer=await page.locator('.catalog-drawer').elementHandle();
+ const hero=await page.locator('.catalog-drawer .tg-product-hero').elementHandle();
+ for(const name of ['Отзывы','История','Опции']){
+  const tab=page.getByRole('button',{name,exact:true});
+  await tab.click();
+  assert.equal(await tab.getAttribute('aria-pressed'),'true');
+  assert.ok(await drawer.evaluate(el=>el.isConnected));
+  assert.ok(await hero.evaluate(el=>el.isConnected));
+ }
  await page.getByRole('button',{name:'Закрыть',exact:true}).click();
  await page.getByRole('searchbox').fill('Browser test lamp');
  await page.locator('#product-status-filter').selectOption('archived');
