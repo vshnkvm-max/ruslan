@@ -1,6 +1,7 @@
 import { measures, periods, reportToday } from './admin-report.js';
 import { adminIcon, animateAdmin, currency, escapeHtml, statisticsChart, stockVariants, units } from './admin-report-view.js';
 import { createDocumentSheet } from './admin-document-sheet.js';
+import { readMiniappSession, saveMiniappSession } from './admin-miniapp-session.js';
 
 const $ = selector => document.querySelector(selector);
 const sections = {analytics:'Аналитика',products:'Товары',orders:'Заказы',journal:'Журнал'};
@@ -14,9 +15,7 @@ const dateTime = new Intl.DateTimeFormat('ru-RU',{
 const journalDay=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Moscow'});
 const journalTime=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
 const telegram=window.Telegram?.WebApp;
-const storageKey='admin-miniapp-session';
-let session='';
-try {session=sessionStorage.getItem(storageKey)||'';}catch { /* Storage is optional in embedded browsers. */ }
+let session=readMiniappSession();
 const state={
   section:new URLSearchParams(location.search).get('tab')==='orders'?'orders':'analytics',period:'month',date:reportToday(),measure:'revenue',
   productQuery:'',category:'',journalType:'all',journalQuery:'',
@@ -53,11 +52,8 @@ function notice(text) {
 }
 
 function rememberSession(value) {
+  saveMiniappSession(value,session);
   session=value;
-  try {
-    if(value)sessionStorage.setItem(storageKey,value);
-    else sessionStorage.removeItem(storageKey);
-  }catch { /* Keep the session in memory when storage is unavailable. */ }
 }
 
 function showLogin(message='') {

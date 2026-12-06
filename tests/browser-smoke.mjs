@@ -67,8 +67,9 @@ try {
  await emptyShop.close();
  console.log('PASS: empty default sections, blank settings, disabled referrals, empty storefront and reload');
 
- const adminMiniApp=await browser.newPage({viewport:{width:480,height:480},reducedMotion:'reduce'});
- await adminMiniApp.route('https://telegram.org/**',route=>route.fulfill({contentType:'text/javascript',body:''}));
+ const adminMiniContext=await browser.newContext({viewport:{width:480,height:480},reducedMotion:'reduce'});
+ await adminMiniContext.route('https://telegram.org/**',route=>route.fulfill({contentType:'text/javascript',body:''}));
+ const adminMiniApp=await adminMiniContext.newPage();
  await adminMiniApp.goto(base+'/admin-miniapp#products');
  await adminMiniApp.addStyleTag({content:'html::-webkit-scrollbar { width: 15px; }'});
  await adminMiniApp.getByLabel('Логин',{exact:true}).fill('admin');
@@ -97,6 +98,19 @@ try {
  assert.deepEqual(await barBounds(),catalogBounds);
  await adminMiniApp.close();
  console.log('PASS: narrow Telegram admin bars stay fixed when the scrollbar appears or disappears');
+
+ const reopenedAdmin=await adminMiniContext.newPage();
+ await reopenedAdmin.goto(base+'/admin-miniapp#orders');
+ await reopenedAdmin.locator('.tg-orders').waitFor();
+ assert.equal(await reopenedAdmin.locator('#login-form').count(),0);
+ await reopenedAdmin.goto(base+'/admin-miniapp/compact');
+ await reopenedAdmin.locator('#report-nav').waitFor();
+ await reopenedAdmin.locator('#logout').click();
+ await reopenedAdmin.locator('#admin-login').waitFor();
+ await reopenedAdmin.goto(base+'/admin-miniapp');
+ await reopenedAdmin.locator('#login-form').waitFor();
+ await adminMiniContext.close();
+ console.log('PASS: Mini App remembers sign-in after closing and clears it on logout');
 
  // Business scenarios use explicit fixtures only in this temporary test database.
  insertTestFixtures(db);

@@ -80,7 +80,11 @@ test('Mini App requires a revocable administrator session without using web cook
     for(const [route,payload] of Object.entries({report:{},orders:{},document:{kind:'sale',id:1},action:{action:'supplier',payload:{name:'Недоступно',request_key:'denied'}}})){
       assert.equal((await post(base,'admin-miniapp/'+route,{...payload,init_data:storefrontData(42)})).status,401);
     }
+    const beforeLogin=Date.now();
     const session=await loginMiniapp(base);
+    const rememberedFor=30*24*60*60*1000;
+    const {expires}=db.prepare('SELECT expires FROM sessions WHERE token=?').get(digest('admin-miniapp:'+session));
+    assert.ok(expires>=beforeLogin+rememberedFor&&expires<=Date.now()+rememberedFor);
     const headers={Authorization:'Bearer '+session};
     const webLogin=await post(base,'auth/login',{username:'admin',password});
     const webCookie=webLogin.headers.get('set-cookie').split(';')[0];

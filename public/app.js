@@ -1,6 +1,7 @@
 import { inventoryReport, periods, reportToday } from './admin-report.js';
 import { statisticsChart } from './admin-report-view.js';
 import { catalogHref, catalogRoute, renderCatalog, renderCatalogResults, renderProductDetails, renderProductTab } from './admin-catalog-view.js';
+import { readMiniappSession, saveMiniappSession } from './admin-miniapp-session.js';
 
 const $ = (selector, root=document) => root.querySelector(selector);
 const e = value => String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
@@ -11,18 +12,13 @@ const date = value => new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'shor
 const formatMeetingDate = value => value ? value.split('-').reverse().join('.') : '—';
 const embeddedAdmin=/^\/admin-miniapp\/?$/.test(location.pathname);
 const embeddedPhone=embeddedAdmin?window.matchMedia('(max-width: 760px)'):null;
-const sessionKey='admin-miniapp-session';
-let embeddedSession='';
+let embeddedSession=embeddedAdmin?readMiniappSession():'';
 function setEmbeddedSession(value) {
+ saveMiniappSession(value,embeddedSession);
  embeddedSession=value;
- try {
-  if(value)sessionStorage.setItem(sessionKey,value);
-  else sessionStorage.removeItem(sessionKey);
- }catch { /* The in-memory session works when WebView storage is disabled. */ }
 }
 if(embeddedAdmin){
  document.body.classList.add('embedded-admin');
- try {embeddedSession=sessionStorage.getItem(sessionKey)||'';}catch { /* Sign in once the panel opens. */ }
  const telegramScript=document.createElement('script');
  telegramScript.src='https://telegram.org/js/telegram-web-app.js';
  telegramScript.addEventListener('load',()=>{

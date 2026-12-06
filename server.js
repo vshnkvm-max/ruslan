@@ -24,6 +24,7 @@ import { createAdminMiniapp } from './lib/admin-miniapp.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const sessionDuration = 12 * 60 * 60 * 1000;
+const miniappSessionDuration = 30 * 24 * 60 * 60 * 1000;
 const dummyPassword = hashPassword(token());
 class HttpError extends Error { constructor(status,message) { super(message); this.status=status; } }
 const fail = (status,message) => { throw new HttpError(status,message); };
@@ -286,7 +287,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           db.prepare('DELETE FROM sessions WHERE expires<?').run(now);
           const sessionToken=token(),csrf=token();
           if(miniappLogin){
-            db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(miniappSessionKey(sessionToken),admin.id,csrf,now+sessionDuration);
+            db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(miniappSessionKey(sessionToken),admin.id,csrf,now+miniappSessionDuration);
             return json(res,200,{session:sessionToken,username:admin.username,csrf});
           }
           db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(digest(sessionToken),admin.id,csrf,now+sessionDuration);
