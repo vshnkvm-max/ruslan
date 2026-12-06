@@ -66,7 +66,7 @@ test('checkout receipts show the configured manager ID on success and retry', as
   const save = settings => request('/settings/shop', 'PATCH', settings, true);
   assert.equal((await save({...shop, managerTelegramId: '@manager'})).status, 400);
   const managerTelegramId = '1234567890123';
-  assert.equal((await save({...shop, managerTelegramId})).status, 200);
+  assert.equal((await save({...shop, managerTelegramId: `  ${managerTelegramId}\u00a0 `})).status, 200);
   assert.equal((await save(shop)).status, 200);
   assert.equal((await request('/storefront', 'GET')).data.shop.managerTelegramId, undefined);
   const retried = await create();

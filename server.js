@@ -462,8 +462,11 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           const bot=str(b.botUsername??saved.botUsername??'gas_shop_vape_bot','Имя бота',32,false).replace(/^@/,'');
           if(bot&&!/^[A-Za-z0-9_]{5,32}$/.test(bot))fail(400,'Проверьте имя Telegram-бота.');
           shop.botUsername=bot;
-          const managerId=str(b.managerTelegramId??saved.managerTelegramId??'','Telegram ID менеджера',16,false);
-          if(managerId&&(!/^[1-9][0-9]*$/.test(managerId)||!Number.isSafeInteger(Number(managerId))))fail(400,'Укажите числовой Telegram ID менеджера.');
+          const managerInput=b.managerTelegramId??saved.managerTelegramId??'';
+          const managerId=typeof managerInput==='string'?managerInput.trim():null;
+          if(managerId===null||(managerId&&(!/^[1-9][0-9]{0,15}$/.test(managerId)||!Number.isSafeInteger(Number(managerId))))) {
+            fail(400,'Укажите числовой Telegram ID менеджера, например 123456789.');
+          }
           shop.managerTelegramId=managerId;
           saveSettings('shop',shop);
           return json(res,200,{ok:true});
