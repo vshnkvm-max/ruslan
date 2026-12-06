@@ -39,17 +39,20 @@ export function stockVariants(product) {
 }
 
 export function statisticsChart(values, labels, compact=false) {
-  const width=compact?340:680,height=compact?154:196,left=compact?53:55,top=12;
+  const flat=compact&&values.every(value=>value===0);
+  const width=compact?340:680,height=flat?96:compact?154:196,left=compact?53:55,top=12;
   const plotWidth=width-left-(compact?12:15),plotHeight=height-(compact?38:48);
-  const high=Math.ceil(Math.max(1,...values)/4)*4;
-  const low=Math.floor(Math.min(0,...values)/4)*4;
+  const high=flat?1:Math.ceil(Math.max(1,...values)/4)*4;
+  const low=flat?-1:Math.floor(Math.min(0,...values)/4)*4;
   const x=index=>left+index*plotWidth/Math.max(1,values.length-1);
   const y=value=>top+plotHeight*(high-value)/(high-low);
   const line=values.map((value,index)=>`${index?'L':'M'}${x(index)},${y(value)}`).join(' ');
-  const step=Math.max(1,Math.ceil(labels.length/8));
+  const step=Math.max(1,Math.ceil(labels.length/(compact?6:8)));
+  const gridValues=flat
+    ? [0]
+    : Array.from({length:5},(_,index)=>low+(high-low)/4*index);
   return `<div class="statistics-chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="График показателя за выбранный период">
-    ${Array.from({length:5},(_,index)=>{
-      const value=low+(high-low)/4*index;
+    ${gridValues.map(value=>{
       const label=compact&&Math.abs(value)>=1000000?compactNumbers.format(value):units(value);
       return `<line x1="${left}" x2="${left+plotWidth}" y1="${y(value)}" y2="${y(value)}" class="chart-grid"/><text x="${left-8}" y="${y(value)+4}" text-anchor="end">${label}</text>`;
     }).join('')}

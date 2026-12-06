@@ -49,8 +49,7 @@ try {
  }
  await page.locator('nav a[href="#content"]').click();
  const shopForm=page.locator('#shop-form');
- assert.deepEqual(await shopForm.evaluate(form=>[...new FormData(form).keys()]),['phone','botUsername','managerTelegramId']);
- assert.equal(await shopForm.getByLabel('Телефон',{exact:true}).inputValue(),'');
+ assert.deepEqual(await shopForm.evaluate(form=>[...new FormData(form).keys()]),['botUsername','managerTelegramId']);
  await page.getByRole('button',{name:/Баннеры/}).click();
  await page.getByRole('heading',{name:'Баннеров пока нет',exact:true}).waitFor();
  assert.equal(await page.locator('[data-action=preview],.content-aside').count(),0);
@@ -69,7 +68,7 @@ try {
  console.log('PASS: empty default sections, blank settings, disabled referrals, empty storefront and reload');
  // Business scenarios use explicit fixtures only in this temporary test database.
  insertTestFixtures(db);
- const shopDetails={name:'UI store',headline:'UI storefront',description:'Saved description',hours:'10:00–20:00'};
+ const shopDetails={name:'UI store',headline:'UI storefront',description:'Saved description',hours:'10:00–20:00',phone:'+7 900 000-00-00'};
  db.prepare("UPDATE settings SET value=? WHERE key='shop'").run(JSON.stringify({...storefront.shop,...shopDetails}));
  const viewedProducts=db.prepare('SELECT id,name FROM products WHERE active=1 AND visible=1 AND stock>0 AND deleted=0 ORDER BY id LIMIT 11').all();
  for(const [i,p] of viewedProducts.entries())for(let n=0;n<=i;n++){const response=await fetch(base+`/api/storefront/products/${p.id}/view`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor_id:(n+1).toString(16).padStart(64,'0')})});assert.ok(response.ok);}
@@ -140,13 +139,13 @@ try {
   await page.locator(`nav a[href="#${section}"][aria-current="page"]`).waitFor();
   assert.ok(await page.locator('#main-content h1').innerText());if(!['statistics','customers','referrals'].includes(section))assert.equal(await page.locator('.metrics-grid').count(),0);if(section==='customers'&&screenshots)await page.screenshot({path:join(screenshots,'customers.png'),fullPage:true});
  }
- const phone='+7 900 000-00-00';
- await shopForm.getByLabel('Телефон',{exact:true}).fill(phone);
+ const botUsername='ui_store_test_bot';
+ await shopForm.getByLabel('Бот для ссылок на товары',{exact:true}).fill(botUsername);
  const shopSaved=page.waitForResponse(response=>response.url().endsWith('/api/settings/shop'));
  await shopForm.locator('button[type=submit]').click();
  assert.equal((await shopSaved).status(),200);
  const savedShop=(await (await page.request.get(base+'/api/storefront')).json()).shop;
- assert.equal(savedShop.phone,phone);
+ assert.equal(savedShop.botUsername,botUsername);
  for(const [key,value] of Object.entries(shopDetails))assert.equal(savedShop[key],value);
  await page.getByRole('button',{name:/Баннеры/}).click();
  await page.getByRole('button',{name:'Добавить баннер'}).click();

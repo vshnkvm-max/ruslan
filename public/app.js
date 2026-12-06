@@ -222,9 +222,10 @@ function renderLogin(error='') {
  $('#app').innerHTML=`<main class="login-layout"><section class="login-form-side"><div class="login-form-wrap"><div class="login-icon">${icon('lock')}</div><h1>Вход в панель</h1><form id="login-form"><label>Логин<input name="username" placeholder="Введите логин" autocomplete="username" required maxlength="80"></label><label>Пароль<div class="password-input"><input name="password" type="password" placeholder="Введите пароль" autocomplete="current-password" required maxlength="1024"><button type="button" class="icon-button" data-action="toggle-password" aria-label="Показать пароль">${icon('eye')}</button></div></label><div class="form-error" role="alert">${e(error)}</div><button type="submit" class="button primary login-submit">Войти в аккаунт ${icon('arrow')}</button></form><p class="login-note">Учётную запись выдаёт владелец магазина.</p></div></section></main>`;
 }
 function renderShell(){
+ setNavigation(false);
  void enableOrderPush();
  const d=state.data;const pending=d.orders.filter(o=>o.status==='new').length;
- $('#app').innerHTML=`<div class="app-layout"><div class="sidebar-backdrop" data-action="close-nav"></div><aside class="sidebar"><div class="brand inventory-brand">${icon('box')}<span>Учет товара</span></div><button class="button primary create-document" data-action="create-document">${icon('plus')}Создать документ</button><div class="store-card"><span class="store-avatar">${icon('bag')}</span><div><strong>${e(d.shop.name||'Магазин')}</strong><small><span class="small-dot"></span> Управление магазином</small></div></div><div class="nav-heading">Категории</div><nav aria-label="Главное меню">${nav.map(([key,ico,label],i)=>`${key==='referrals'?'<div class="nav-heading growth-label">НАСТРОЙКИ</div>':''}<a href="#${key}" class="nav-item ${state.page===key?'active':''}" ${state.page===key?'aria-current="page"':''}>${icon(ico)}<span>${label}</span>${key==='orders'&&pending?`<b>${pending}</b>`:''}${key==='reviews'&&d.reviews.some(r=>r.status==='pending')?'<i class="nav-dot"></i>':''}</a>`).join('')}</nav><div class="sidebar-bottom"><button class="account" data-action="account"><span class="avatar admin-avatar">А</span><span><strong>${e(state.user.username)}</strong><small>Администратор</small></span>${icon('down')}</button></div></aside><div class="workspace"><header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" data-action="open-nav" aria-label="Открыть меню">${icon('menu')}</button><span class="header-section">${e(nav.find(n=>n[0]===state.page)?.[2]||'Настройки')}</span></div><div class="topbar-actions"><button class="icon-button notification" data-action="notifications" aria-label="Новые заказы">${icon('bell')}${pending?'<i></i>':''}</button><span class="topbar-divider"></span><button class="avatar small-avatar" data-action="account" aria-label="Аккаунт администратора">${icon('users')}</button><button class="header-account" data-action="account">Администратор ${icon('down')}</button></div></header><main id="main-content" tabindex="-1"></main></div></div>`;
+ $('#app').innerHTML=`<div class="app-layout"><div class="sidebar-backdrop" data-action="close-nav"></div><aside class="sidebar" id="admin-sidebar"><div class="brand inventory-brand">${icon('box')}<span>Учет товара</span><button type="button" class="icon-button sidebar-close" data-action="close-nav" aria-label="Закрыть меню">${icon('close')}</button></div><button class="button primary create-document" data-action="create-document">${icon('plus')}Создать документ</button><div class="store-card"><span class="store-avatar">${icon('bag')}</span><div><strong>${e(d.shop.name||'Магазин')}</strong><small><span class="small-dot"></span> Управление магазином</small></div></div><nav aria-label="Главное меню"><div class="nav-heading">Разделы</div>${nav.map(([key,ico,label],i)=>`${key==='referrals'?'<div class="nav-heading growth-label">Настройки</div>':''}<a href="#${key}" class="nav-item ${state.page===key?'active':''}" ${state.page===key?'aria-current="page"':''}>${icon(ico)}<span>${label}</span>${key==='orders'&&pending?`<b>${pending}</b>`:''}${key==='reviews'&&d.reviews.some(r=>r.status==='pending')?'<i class="nav-dot"></i>':''}</a>`).join('')}</nav><div class="sidebar-bottom"><button class="account" data-action="account"><span class="avatar admin-avatar">А</span><span><strong>${e(state.user.username)}</strong><small>Администратор</small></span>${icon('down')}</button></div></aside><div class="workspace"><header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" data-action="open-nav" aria-label="Открыть меню" aria-controls="admin-sidebar" aria-expanded="false">${icon('menu')}</button><span class="header-section">${e(nav.find(n=>n[0]===state.page)?.[2]||'Настройки')}</span></div><div class="topbar-actions"><button class="icon-button notification" data-action="notifications" aria-label="Новые заказы">${icon('bell')}${pending?'<i></i>':''}</button><span class="topbar-divider"></span><button class="avatar small-avatar" data-action="account" aria-label="Аккаунт администратора">${icon('users')}</button><button class="header-account" data-action="account">Администратор ${icon('down')}</button></div></header><main id="main-content" tabindex="-1"></main></div></div>`;
  if(embeddedAdmin)$('#app .workspace').insertAdjacentHTML('beforeend',embeddedNav());
  renderMain();
 }
@@ -234,7 +235,7 @@ function embeddedNav(){
   ${link('statistics','Аналитика','chart')}${link('products','Товары','box')}
   <button type="button" class="tg-admin-create" data-action="create-document" aria-label="Создать документ" aria-haspopup="dialog">${icon('plus')}</button>
   ${link('orders','Заказы','bag')}
-  <button type="button" data-action="open-nav">${icon('more')}<span>Ещё</span></button>
+  <button type="button" data-action="open-nav" aria-controls="admin-sidebar" aria-expanded="false">${icon('more')}<span>Ещё</span></button>
  </nav>`;
 }
 function pageHeading(title,actions='') {return `<div class="page-heading"><h1>${e(title)}</h1><div class="heading-actions">${actions}</div></div>`;}
@@ -251,6 +252,7 @@ function renderMain(){
  const catalog=state.page==='products'&&embeddedPhone?.matches;
  const route=catalogRoute(location.hash);
  const main=$('#main-content');
+ main.dataset.page=state.page;
  main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,{...mobileCatalog,filter:state.filter},catalogHelpers,productActionsButton()):(renderers[state.page]||renderProducts)();
  if(state.page==='products')updateProductSelection();
  if(state.page==='customers')updateMobileCustomerSelection();
@@ -268,7 +270,15 @@ function customerMetrics(){
  const {buyers,spent}=customerTotals(customers);
  return `<section class="statistics-group"><h2>Клиенты</h2><section class="metrics-grid">${metric('Клиентов',customers.length,'users','В базе магазина')}${metric('Совершили покупки',buyers,'bag','Есть выполненные заказы')}${metric('Покупки клиентов',money(spent),'wallet','За всё время')}</section></section>`;
 }
-function referralMetrics(){const d=state.data;return (()=>{const refs=d.referrals;return `<section class="statistics-group"><h2>Реферальная программа</h2><section class="metrics-grid">${metric('Приглашено клиентов',refs.length,'users','По реферальным кодам')}${metric('Подтверждено покупок',refs.filter(r=>r.rewarded).length,'check','Покупки приглашённых клиентов')}${metric('Начислено',money(refs.reduce((sum,row)=>sum+row.reward_amount,0)),'gift','Бонусные рубли за рекомендации')}</section></section>`;})();}
+function referralMetrics(refs){
+ return `<section class="statistics-group referral-summary" aria-label="Сводка по рекомендациям">
+  <div class="metrics-grid">
+   ${metric('Приглашено клиентов',refs.length,'users','По реферальным кодам')}
+   ${metric('Подтверждено покупок',refs.filter(r=>r.rewarded).length,'check','Первые выполненные заказы')}
+   ${metric('Начислено',money(refs.reduce((sum,row)=>sum+row.reward_amount,0)),'gift','Бонусные рубли за рекомендации')}
+  </div>
+ </section>`;
+}
 function renderStatistics(){
  const d=state.data,period=state.statisticsPeriod||'month';
  const today=reportToday(),month=state.statisticsMonth||today.slice(0,7),day=state.statisticsDate||today;
@@ -498,7 +508,7 @@ function operationRows(){
 function filteredOperations(){return filtered(operationRows(),['description','party','label','status']).filter(row=>state.filter==='all'||row.kind===state.filter);}
 function renderFinance(){
  const all=operationRows(),rows=filteredOperations(),pag=paginate(rows,'операций');
- return pageHeading('Операции')+`<section class="panel"><div class="panel-tabs-row">${tabs([['all','Все операции',all.length],['purchase','Закупки'],['sale','Продажи'],['writeoff','Списания'],['other','Прочее']])}${button('export','Экспорт','download','ghost')}</div><div class="toolbar">${search('Номер документа, поставщик или клиент…')}</div><div class="table-scroll"><table class="operations-table mobile-records"><thead><tr><th>Дата</th><th>Документ</th><th>Тип</th><th>Поставщик / клиент</th><th>Статус</th><th class="align-right">Сумма</th><th>Действия</th></tr></thead><tbody>${pag.rows.map(row=>`<tr data-operation="${e(row.key)}"><td data-label="Дата">${dateTime(row.created_at)}</td><td data-label="Документ"><button class="text-button dark" data-action="${row.action}" data-id="${row.id}">${e(row.description)}</button></td><td data-label="Тип">${e(row.label)}</td><td data-label="Поставщик / клиент">${e(row.party)}</td><td data-label="Статус">${e(row.status)}</td><td class="align-right" data-label="Сумма"><strong>${money(row.amount)}</strong></td><td class="row-actions"><button class="icon-button" data-action="edit-operation" data-kind="${row.source}" data-id="${row.id}" aria-label="Изменить ${e(row.description)}">${icon('edit')}</button><button class="icon-button danger" data-action="delete-operation" data-kind="${row.source}" data-id="${row.id}" aria-label="Удалить ${e(row.description)}">${icon('trash')}</button></td></tr>`).join('')}</tbody></table>${rows.length?'':empty('Операций пока нет','Закупки и продажи появятся здесь после создания документов.')}</div>${pag.footer}</section>`;
+ return pageHeading('Операции',button('export','Экспорт','download','secondary'))+`<section class="panel operations-panel"><div class="panel-tabs-row">${tabs([['all','Все',all.length],['purchase','Закупки'],['sale','Продажи'],['writeoff','Списания'],['other','Прочее']])}</div><div class="toolbar">${search('Номер, поставщик или клиент')}</div><div class="table-scroll"><table class="operations-table mobile-records"><thead><tr><th>Дата</th><th>Документ</th><th>Тип</th><th>Поставщик / клиент</th><th>Статус</th><th class="align-right">Сумма</th><th>Действия</th></tr></thead><tbody>${pag.rows.map(row=>`<tr data-operation="${e(row.key)}"><td data-label="Дата">${dateTime(row.created_at)}</td><td data-label="Документ"><button class="text-button dark" data-action="${row.action}" data-id="${row.id}">${e(row.description)}</button></td><td data-label="Тип">${e(row.label)}</td><td data-label="Поставщик / клиент">${e(row.party)}</td><td data-label="Статус">${e(row.status)}</td><td class="align-right" data-label="Сумма"><strong>${money(row.amount)}</strong></td><td class="row-actions"><button class="icon-button" data-action="edit-operation" data-kind="${row.source}" data-id="${row.id}" aria-label="Изменить ${e(row.description)}">${icon('edit')}</button><button class="icon-button danger" data-action="delete-operation" data-kind="${row.source}" data-id="${row.id}" aria-label="Удалить ${e(row.description)}">${icon('trash')}</button></td></tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Операций пока нет','Создайте документ через «+», чтобы добавить операцию.')}</div>${rows.length?pag.footer:''}</section>`;
 }
 function operationModal(id){const t=state.data.transactions.find(row=>row.id==='t'+id);if(!t)return;openModal(t.description,'Запись операции',`<div class="detail-section"><p>${dateTime(t.created_at)}</p><p>${e(t.category)}</p><p>${t.type==='income'?'Поступление':'Расход'}: <strong>${money(t.amount)}</strong></p></div><div class="modal-footer"><button class="button primary" data-action="close-modal">Закрыть</button></div>`);}
 function adminReviewMedia(review){return review.media?.length?`<div class="admin-review-media">${review.media.map(file=>file.type==='video'?`<video ${adminMediaSource(file.url)} controls playsinline preload="none"></video>`:`<img ${adminMediaSource(file.url)} alt="Фото к отзыву" loading="lazy">`).join('')}</div>`:'';}
@@ -508,11 +518,11 @@ function renderReviews(){
 }
 function renderReferrals(){
  const d=state.data;const refs=d.referrals;
- return referralMetrics()+pageHeading('Реферальная программа')+`<div class="referral-settings"><section class="panel settings-panel"><div class="section-heading"><h2>Условия программы</h2><span class="badge ${d.referral.enabled?'published':'hidden'}">${d.referral.enabled?'Включена':'Отключена'}</span></div><form id="referral-form"><label class="switch-row"><span><strong>Реферальная программа</strong><small>Доступна для подключения в Mini App</small></span><input class="switch" name="enabled" type="checkbox" ${d.referral.enabled?'checked':''}></label><p class="field-hint">За первый выполненный заказ начисляется 3%, 5% или 7% в зависимости от номера рекомендации за месяц. Срок выполнения заказа — 7 дней с перехода.</p><div class="form-error" role="alert"></div><button class="button primary" type="submit">${icon('check')}Сохранить</button></form></section></div><section class="panel"><div class="section-heading"><h2>Приглашения</h2><span class="muted">${refs.length} записей</span></div><div class="table-scroll"><table><thead><tr><th>Пригласил</th><th>Код</th><th>Новый клиент</th><th>Дата</th><th>Статус</th><th>Начислено</th></tr></thead><tbody>${refs.map(r=>`<tr><td><strong>${e(r.inviter_name)}</strong></td><td><button class="code-chip" data-action="copy" data-value="${e(r.referral_code)}">${e(r.referral_code)}${icon('copy')}</button></td><td>${e(r.invitee_name)}</td><td class="muted">${date(r.created_at)}</td><td><span class="badge ${r.rewarded?'published':r.status==='rejected'?'hidden':'pending'}"><i></i>${r.rewarded?'Успешная':r.status==='rejected'?'Отклонена':'В ожидании'}</span></td><td>${r.rewarded?money(r.reward_amount):'—'}</td></tr>`).join('')}</tbody></table>${refs.length?'':empty('Приглашений пока нет','')}</div></section>`;
+ return pageHeading('Реферальная программа')+referralMetrics(refs)+`<div class="referral-settings"><section class="panel settings-panel"><div class="section-heading"><h2>Условия программы</h2><span class="badge ${d.referral.enabled?'published':'hidden'}">${d.referral.enabled?'Включена':'Отключена'}</span></div><form id="referral-form"><label class="switch-row"><span><strong>Реферальная программа</strong><small>Доступна для подключения в Mini App</small></span><input class="switch" name="enabled" type="checkbox" ${d.referral.enabled?'checked':''}></label><p class="field-hint">За первый выполненный заказ начисляется 3%, 5% или 7% в зависимости от номера рекомендации за месяц. Срок выполнения заказа — 7 дней с перехода.</p><div class="form-error" role="alert"></div><button class="button primary" type="submit">${icon('check')}Сохранить</button></form></section></div><section class="panel"><div class="section-heading"><h2>Приглашения</h2><span class="muted">${refs.length} записей</span></div><div class="table-scroll"><table class="mobile-records"><thead><tr><th>Пригласил</th><th>Код</th><th>Новый клиент</th><th>Дата</th><th>Статус</th><th>Начислено</th></tr></thead><tbody>${refs.map(r=>`<tr><td data-label="Пригласил"><strong>${e(r.inviter_name)}</strong></td><td data-label="Код"><button class="code-chip" data-action="copy" data-value="${e(r.referral_code)}">${e(r.referral_code)}${icon('copy')}</button></td><td data-label="Новый клиент">${e(r.invitee_name)}</td><td class="muted" data-label="Дата">${date(r.created_at)}</td><td data-label="Статус"><span class="badge ${r.rewarded?'published':r.status==='rejected'?'hidden':'pending'}"><i></i>${r.rewarded?'Успешная':r.status==='rejected'?'Отклонена':'В ожидании'}</span></td><td data-label="Начислено">${r.rewarded?money(r.reward_amount):'—'}</td></tr>`).join('')}</tbody></table>${refs.length?'':empty('Приглашений пока нет','')}</div></section>`;
 }
 function renderContent(){
  const d=state.data;const s=d.shop;
- return pageHeading('Редактирование')+`<div class="content-tabs"><button data-action="content-tab" data-value="info" class="${state.contentTab==='info'?'active':''}">Информация о магазине</button><button data-action="content-tab" data-value="banners" class="${state.contentTab==='banners'?'active':''}">Баннеры <span>${d.banners.length}</span></button></div>${state.contentTab==='info'?`<div class="content-form-layout"><section class="panel settings-panel"><div class="section-heading"><h2>Основная информация</h2>${icon('edit')}</div><form id="shop-form"><div class="form-grid"><label>Телефон<input name="phone" value="${e(s.phone)}" maxlength="200"></label><label>Бот для ссылок на товары<input name="botUsername" maxlength="32" value="${e(s.botUsername||'gas_shop_vape_bot')}" placeholder="gas_shop_vape_bot"></label><label>Telegram ID менеджера<input name="managerTelegramId" inputmode="numeric" pattern="[1-9][0-9]{0,15}" maxlength="16" value="${e(s.managerTelegramId)}"></label></div><div class="form-error" role="alert"></div><button type="submit" class="button primary">${icon('check')}Сохранить изменения</button></form></section></div>`:`<div class="banner-toolbar"><span class="muted">Баннеры на главной странице магазина</span>${button('add-banner','Добавить баннер')}</div><div class="banner-grid">${d.banners.length?d.banners.map(b=>`<article class="panel banner-card"><div class="banner-visual ${b.image?'has-image':''}" style="--banner-color:${e(b.color)}">${b.image?`<img class="banner-cover" ${adminMediaSource(b.image)} alt="${e(b.title)}">`:''}<span class="banner-brand">${e(s.name)}</span><h2>${e(b.title)}</h2><p>${e(b.subtitle)}</p><span class="banner-circle"></span><span class="banner-arrow">${icon('arrow')}</span></div><div class="banner-card-bottom"><span class="badge ${b.active?'published':'hidden'}"><i></i>${b.active?'Активен':'Скрыт'}</span><div><button class="icon-button" data-action="edit-banner" data-id="${b.id}" aria-label="Редактировать баннер">${icon('edit')}</button><button class="icon-button danger" data-action="delete-banner" data-id="${b.id}" aria-label="Удалить баннер">${icon('trash')}</button></div></div></article>`).join(''):`<div class="panel banner-empty">${empty('Баннеров пока нет','Создайте первый баннер для главной страницы магазина.',button('add-banner','Добавить первый баннер'))}</div>`}</div>`}`;
+ return pageHeading('Редактирование')+`<div class="content-tabs"><button data-action="content-tab" data-value="info" class="${state.contentTab==='info'?'active':''}">Информация о магазине</button><button data-action="content-tab" data-value="banners" class="${state.contentTab==='banners'?'active':''}">Баннеры <span>${d.banners.length}</span></button></div>${state.contentTab==='info'?`<div class="content-form-layout"><section class="panel settings-panel"><div class="section-heading"><h2>Настройки Telegram</h2></div><form id="shop-form"><div class="form-grid"><label>Бот для ссылок на товары<input name="botUsername" maxlength="32" value="${e(s.botUsername||'gas_shop_vape_bot')}" placeholder="gas_shop_vape_bot"></label><label>Telegram ID менеджера<input name="managerTelegramId" inputmode="numeric" pattern="[1-9][0-9]{0,15}" maxlength="16" value="${e(s.managerTelegramId)}"></label></div><div class="form-error" role="alert"></div><button type="submit" class="button primary">${icon('check')}Сохранить изменения</button></form></section></div>`:`<div class="banner-toolbar"><span class="muted">Баннеры на главной странице магазина</span>${button('add-banner','Добавить баннер')}</div><div class="banner-grid">${d.banners.length?d.banners.map(b=>`<article class="panel banner-card"><div class="banner-visual ${b.image?'has-image':''}" style="--banner-color:${e(b.color)}">${b.image?`<img class="banner-cover" ${adminMediaSource(b.image)} alt="${e(b.title)}">`:''}<span class="banner-brand">${e(s.name)}</span><h2>${e(b.title)}</h2><p>${e(b.subtitle)}</p><span class="banner-circle"></span><span class="banner-arrow">${icon('arrow')}</span></div><div class="banner-card-bottom"><span class="badge ${b.active?'published':'hidden'}"><i></i>${b.active?'Активен':'Скрыт'}</span><div><button class="icon-button" data-action="edit-banner" data-id="${b.id}" aria-label="Редактировать баннер">${icon('edit')}</button><button class="icon-button danger" data-action="delete-banner" data-id="${b.id}" aria-label="Удалить баннер">${icon('trash')}</button></div></div></article>`).join(''):`<div class="panel banner-empty">${empty('Баннеров пока нет','Создайте первый баннер для главной страницы магазина.',button('add-banner','Добавить первый баннер'))}</div>`}</div>`}`;
 }
 function openModal(title,subtitle,content,wide=false,variant=''){
  if(!document.body.classList.contains('modal-open'))previousFocus=document.activeElement;
@@ -898,8 +908,23 @@ async function updateNewOrder(id,status){
   throw error;
  }
 }
+let menuOpener=null;
+function setNavigation(open,opener=null){
+ const workspace=$('.workspace');
+ if(!workspace)return;
+ document.body.classList.toggle('nav-open',open);
+ for(const button of $$('[data-action="open-nav"]'))button.setAttribute('aria-expanded',String(open));
+ workspace.inert=open;
+ if(open){
+  menuOpener=opener;
+  $('.sidebar-close')?.focus({preventScroll:true});
+ }else{
+  menuOpener?.focus({preventScroll:true});
+  menuOpener=null;
+ }
+}
 document.addEventListener('click',async event=>{
- if(event.target.closest('.sidebar nav a'))document.body.classList.remove('nav-open');
+ if(event.target.closest('.sidebar nav a'))setNavigation(false);
  const telegramContact=event.target.closest('a[data-telegram-domain]');
  if(telegramContact&&embeddedAdmin&&typeof window.Telegram?.WebApp?.openTelegramLink==='function'){
   try{
@@ -1048,8 +1073,8 @@ document.addEventListener('click',async event=>{
   else if(action.startsWith('document-'))transactionModal(action.slice(9));
   else if(action==='close-modal')dismissModal();
   else if(action==='backdrop-close'&&event.target===el)dismissModal();
-  else if(action==='open-nav')document.body.classList.add('nav-open');
-  else if(action==='close-nav')document.body.classList.remove('nav-open');
+  else if(action==='open-nav')setNavigation(true,el);
+  else if(action==='close-nav')setNavigation(false);
   else if(action==='content-tab'){state.contentTab=value;renderMain();}
   else if(action==='export')exportData();
   else if(action==='copy'){await navigator.clipboard.writeText(value);toast('Скопировано');}
@@ -1209,20 +1234,20 @@ window.addEventListener('hashchange',event=>{
   if(state.page!==nextPage||before.category!==after.category||before.table!==after.table)mobileCatalog.search='';
   if(before.id!==after.id||before.category!==after.category){
    mobileCatalog.tab='options';mobileCatalog.photo=0;
-   window.scrollTo(0,0);
   }
+  if(state.page!==nextPage||before.id!==after.id||before.category!==after.category)window.scrollTo(0,0);
  }
  state.page=nextPage;state.query='';state.category='all';
  if(!insideCatalog){state.filter=requestedFilter||'all';state.selected.clear();}
- requestedFilter=null;state.pageNumber=1;document.body.classList.remove('nav-open');closeModal();
+ requestedFilter=null;state.pageNumber=1;setNavigation(false);closeModal();
  if(state.user&&state.data){
   renderShell();
   if(moveToCatalog)$('#main-content h1[tabindex="-1"]')?.focus({preventScroll:true});
  }
 });
-embeddedPhone?.addEventListener('change',()=>{if(state.user&&state.data)renderMain();});
+embeddedPhone?.addEventListener('change',()=>{if(state.user&&state.data){setNavigation(false);renderMain();}});
 document.addEventListener('keydown',event=>{
- if(event.key==='Escape'){dismissModal();document.body.classList.remove('nav-open');}
+ if(event.key==='Escape'){if($('.modal'))dismissModal();else setNavigation(false);}
  const modal=$('.modal');
  if(modal&&event.key==='Tab'){const nodes=$$('button:not([disabled]),a[href],input:not([disabled]),select,textarea,[tabindex="0"]',modal).filter(n=>n.offsetParent!==null);const first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===modal)){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||document.activeElement===modal)){event.preventDefault();first?.focus();}}
  if(event.key==='/'&&!modal&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){event.preventDefault();$('#table-search, #tg-catalog-search')?.focus();}
