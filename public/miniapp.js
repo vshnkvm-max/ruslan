@@ -1113,7 +1113,6 @@ function openInfo(type) {
       <footer class="important-footer">
         <p>❤️ Спасибо, что нашли время ознакомиться с этой информацией. Это первый и самый важный шаг к комфортному и долгосрочному взаимодействию.</p>
         <p><strong>С уважением, GAS 😁</strong></p>
-        <p>Адресные данные © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></p>
       </footer>
     </div>`, 'important');
     return;
