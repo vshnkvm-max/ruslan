@@ -314,6 +314,10 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           const device=orderPush.subscribe(session.admin_id,subscription);
           return json(res,200,{ok:true},{'Set-Cookie':pushCookie(device,365*86400)});
         }
+        if(path==='/api/order-alerts'&&method==='GET') {
+          const ids=db.prepare("SELECT id FROM orders WHERE status='new' AND deleted=0 ORDER BY id DESC").all().map(row=>row.id);
+          return json(res,200,{ids});
+        }
         if(path==='/api/bootstrap'&&method==='GET') return json(res,200,{...bootstrap(),cashback_percent:orderCashbackPercent,user:{username:session.username,csrf:session.csrf}});
         if(path==='/api/images'&&method==='POST') return json(res,201,{image:productImages.upload((await body(req)).image)});
         const customerBalance=path.match(/^\/api\/customers\/(\d+)\/balance$/);

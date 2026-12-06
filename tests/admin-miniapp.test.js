@@ -150,6 +150,13 @@ test('operators manage reserved orders and post variant stock documents once', a
     const base='http://127.0.0.1:'+server.address().port;
     insertAdmin(db);
     const session=await loginMiniapp(base);
+    const alerts=async()=>{
+      const response=await fetch(base+'/api/order-alerts',{headers:{Authorization:'Bearer '+session}});
+      assert.equal(response.status,200);
+      return response.json();
+    };
+    assert.equal((await fetch(base+'/api/order-alerts')).status,401);
+    assert.deepEqual(await alerts(),{ids:[]});
     async function send(path,body,expected=200) {
       const headers=path.startsWith('admin-miniapp/')?{Authorization:'Bearer '+session}:{};
       const response=await post(base,path,body,headers);
@@ -195,6 +202,7 @@ test('operators manage reserved orders and post variant stock documents once', a
       delivery_location:'Гагаринская',items:[{product_id:id,flavor:'Синий',quantity:1,price:550}]};
     const {order}=await send('storefront/orders',checkout,201);
     assert.equal(stock(id),5);
+    assert.deepEqual(await alerts(),{ids:[order.id]});
     const list=await send('admin-miniapp/orders',{});
     assert.deepEqual(list.orders[0].items,[{name:'Фонарь — Синий',price:550,quantity:1}]);
     assert.equal(list.orders[0].telegram_id,21);
@@ -206,6 +214,7 @@ test('operators manage reserved orders and post variant stock documents once', a
     assert.equal(messages[0].url,`https://api.telegram.org/bot${orderBotToken}/sendMessage`);
     assert.equal(messages[0].body.chat_id,'76');
     await run('order',{id:order.id,from:'new',status:'accepted'});
+    assert.deepEqual(await alerts(),{ids:[]});
     await run('order',{id:order.id,from:'new',status:'cancelled'},409);
     await run('order',{id:order.id,from:'accepted',status:'cancelled'});
     await run('order',{id:order.id,from:'accepted',status:'cancelled'});

@@ -214,6 +214,52 @@ function toast(text,error=false) {
  const node=document.createElement('div');node.className=`toast ${error?'error':''}`;node.innerHTML=icon(error?'close':'check')+`<span>${e(text)}</span>`;$('#toasts').append(node);while($('#toasts').children.length>3)$('#toasts').firstElementChild.remove();setTimeout(()=>node.remove(),4500);
 }
 async function refresh(){state.data=await api('/bootstrap');renderShell();}
+
+let orderAlertOwner, lastAlertedOrderId=0, checkingOrderAlerts=false;
+const newOrderIds=orders=>orders.filter(order=>order.status==='new').map(order=>order.id);
+
+function showOrderCount(count){
+ const bell=$('[data-action="notifications"]');
+ if(!bell)return;
+ bell.title=`Новые заказы: ${count}`;
+ $('i',bell).hidden=count===0;
+ const counter=$('.sidebar a[href="#orders"] b');
+ counter.textContent=count;
+ counter.hidden=count===0;
+}
+
+function canRefreshOrders(){
+ return state.page==='orders' && !document.body.matches('.modal-open,.nav-open') &&
+  !$('#main-content')?.contains(document.activeElement);
+}
+
+async function syncOrderAlerts(){
+ if(checkingOrderAlerts||document.hidden||!state.user||!state.data)return;
+ checkingOrderAlerts=true;
+ const owner=state.user, snapshot=state.data;
+ try{
+  const {ids}=await api('/order-alerts');
+  if(state.user!==owner||state.data!==snapshot)return;
+  showOrderCount(ids.length);
+  const latest=ids[0]??0;
+  if(latest>lastAlertedOrderId){
+   const incoming=ids.filter(id=>id>lastAlertedOrderId).length;
+   lastAlertedOrderId=latest;
+   toast(incoming===1?`Новый заказ #${String(latest).padStart(4,'0')}`:`Новых заказов: ${incoming}`);
+  }
+  if(!canRefreshOrders())return;
+  const current=new Set(newOrderIds(snapshot.orders));
+  if(ids.length===current.size&&ids.every(id=>current.has(id)))return;
+  const data=await api('/bootstrap');
+  if(state.user!==owner||state.data!==snapshot||!canRefreshOrders())return;
+  state.data=data;
+  showOrderCount(newOrderIds(data.orders).length);
+  renderMain();
+ }catch{
+  // The next check retries a temporary connection failure.
+ }finally{checkingOrderAlerts=false;}
+}
+
 const badge=(status)=>`<span class="badge ${e(status)}"><i></i>${e(statusLabels[status]||status)}</span>`;
 const empty=(text='Ничего не найдено',detail='Попробуйте изменить запрос или фильтры',action='')=>`<div class="empty">${icon('search')}<h3>${e(text)}</h3><p>${e(detail)}</p>${action}</div>`;
 const button=(action,label,ico='plus',cls='primary',extra='')=>`<button class="button ${cls}" data-action="${action}" ${extra}>${icon(ico)}<span>${label}</span></button>`;
@@ -223,10 +269,17 @@ function renderLogin(error='') {
 function renderShell(){
  setNavigation(false);
  void enableOrderPush();
- const d=state.data;const pending=d.orders.filter(o=>o.status==='new').length;
- $('#app').innerHTML=`<div class="app-layout"><div class="sidebar-backdrop" data-action="close-nav"></div><aside class="sidebar" id="admin-sidebar"><div class="brand inventory-brand">${icon('box')}<span>Учет товара</span><button type="button" class="icon-button sidebar-close" data-action="close-nav" aria-label="Закрыть меню">${icon('close')}</button></div><button class="button primary create-document" data-action="create-document">${icon('plus')}Создать документ</button><div class="store-card"><span class="store-avatar">${icon('bag')}</span><div><strong>${e(d.shop.name||'Магазин')}</strong><small><span class="small-dot"></span> Управление магазином</small></div></div><nav aria-label="Главное меню"><div class="nav-heading">Разделы</div>${nav.map(([key,ico,label],i)=>`${key==='referrals'?'<div class="nav-heading growth-label">Настройки</div>':''}<a href="#${key}" class="nav-item ${state.page===key?'active':''}" ${state.page===key?'aria-current="page"':''}>${icon(ico)}<span>${label}</span>${key==='orders'&&pending?`<b>${pending}</b>`:''}${key==='reviews'&&d.reviews.some(r=>r.status==='pending')?'<i class="nav-dot"></i>':''}</a>`).join('')}</nav><div class="sidebar-bottom"><button class="account" data-action="account"><span class="avatar admin-avatar">А</span><span><strong>${e(state.user.username)}</strong><small>Администратор</small></span>${icon('down')}</button></div></aside><div class="workspace"><header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" data-action="open-nav" aria-label="Открыть меню" aria-controls="admin-sidebar" aria-expanded="false">${icon('menu')}</button><span class="header-section">${e(nav.find(n=>n[0]===state.page)?.[2]||'Настройки')}</span></div><div class="topbar-actions"><button class="icon-button notification" data-action="notifications" aria-label="Новые заказы">${icon('bell')}${pending?'<i></i>':''}</button><span class="topbar-divider"></span><button class="avatar small-avatar" data-action="account" aria-label="Аккаунт администратора">${icon('users')}</button><button class="header-account" data-action="account">Администратор ${icon('down')}</button></div></header><main id="main-content" tabindex="-1"></main></div></div>`;
+ const d=state.data;
+ const pending=newOrderIds(d.orders);
+ if(orderAlertOwner!==state.user){
+  orderAlertOwner=state.user;
+  lastAlertedOrderId=d.orders.reduce((latest,order)=>Math.max(latest,order.id),0);
+ }
+ $('#app').innerHTML=`<div class="app-layout"><div class="sidebar-backdrop" data-action="close-nav"></div><aside class="sidebar" id="admin-sidebar"><div class="brand inventory-brand">${icon('box')}<span>Учет товара</span><button type="button" class="icon-button sidebar-close" data-action="close-nav" aria-label="Закрыть меню">${icon('close')}</button></div><button class="button primary create-document" data-action="create-document">${icon('plus')}Создать документ</button><div class="store-card"><span class="store-avatar">${icon('bag')}</span><div><strong>${e(d.shop.name||'Магазин')}</strong><small><span class="small-dot"></span> Управление магазином</small></div></div><nav aria-label="Главное меню"><div class="nav-heading">Разделы</div>${nav.map(([key,ico,label],i)=>`${key==='referrals'?'<div class="nav-heading growth-label">Настройки</div>':''}<a href="#${key}" class="nav-item ${state.page===key?'active':''}" ${state.page===key?'aria-current="page"':''}>${icon(ico)}<span>${label}</span>${key==='orders'?'<b aria-hidden="true" hidden></b>':''}${key==='reviews'&&d.reviews.some(r=>r.status==='pending')?'<i class="nav-dot"></i>':''}</a>`).join('')}</nav><div class="sidebar-bottom"><button class="account" data-action="account"><span class="avatar admin-avatar">А</span><span><strong>${e(state.user.username)}</strong><small>Администратор</small></span>${icon('down')}</button></div></aside><div class="workspace"><header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" data-action="open-nav" aria-label="Открыть меню" aria-controls="admin-sidebar" aria-expanded="false">${icon('menu')}</button><span class="header-section">${e(nav.find(n=>n[0]===state.page)?.[2]||'Настройки')}</span></div><div class="topbar-actions"><button class="icon-button notification" data-action="notifications" aria-label="Новые заказы">${icon('bell')}<i aria-hidden="true" hidden></i></button><span class="topbar-divider"></span><button class="avatar small-avatar" data-action="account" aria-label="Аккаунт администратора">${icon('users')}</button><button class="header-account" data-action="account">Администратор ${icon('down')}</button></div></header><main id="main-content" tabindex="-1"></main></div></div>`;
  if(embeddedAdmin)$('#app .workspace').insertAdjacentHTML('beforeend',embeddedNav());
+ showOrderCount(pending.length);
  renderMain();
+ if(state.page==='orders')void syncOrderAlerts();
 }
 function embeddedNav(){
  const link=(key,label,glyph)=>`<a href="#${key}" ${state.page===key?'aria-current="page"':''}>${icon(glyph)}<span>${label}</span></a>`;
@@ -1092,7 +1145,7 @@ document.addEventListener('click',async event=>{
   else if(action==='content-tab'){state.contentTab=value;renderMain();}
   else if(action==='export')exportData();
   else if(action==='copy'){await navigator.clipboard.writeText(value);toast('Скопировано');}
-  else if(action==='notifications'){if(state.page==='orders'){state.filter='new';state.pageNumber=1;renderMain();}else{requestedFilter='new';location.hash='orders';}}
+  else if(action==='notifications'){if(state.page==='orders'){state.filter='new';state.query='';state.pageNumber=1;renderMain();void syncOrderAlerts();}else{requestedFilter='new';location.hash='orders';}}
   else if(action==='account')openModal('Ваш аккаунт',state.user.username,`<div class="account-options"><button class="danger" data-action="logout">${icon('logout')}Выйти из аккаунта${icon('chevron')}</button></div>`);
   else if(action==='logout'){await api('/auth/logout',{method:'POST',body:{}});if(embeddedAdmin)setEmbeddedSession('');closeModal();state.user=null;state.data=null;renderLogin();}
   else if(action==='toggle-customer'){el.disabled=true;const c=state.data.customers.find(c=>c.id===id);await mutate(`/customers/${id}`,{banned:!c.banned},'PATCH',c.banned?'Клиент разблокирован':'Клиент заблокирован');closeModal();}
@@ -1272,4 +1325,6 @@ async function init(){
  catch(error){if(error.status===401)renderLogin();else $('#app').innerHTML=`<div class="initial-loading"><h2>Не удалось загрузить магазин</h2><p>${e(error.message)}</p><button class="button primary" data-action="reload">Повторить</button></div>`;}
 }
 document.addEventListener('click',event=>{if(event.target.closest('[data-action=reload]'))init();});
+document.addEventListener('visibilitychange',()=>void syncOrderAlerts());
+setInterval(syncOrderAlerts,8000);
 init();
