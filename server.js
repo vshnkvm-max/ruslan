@@ -10,10 +10,12 @@ import { sendJson } from './lib/http-response.js';
 import { createInventoryDocuments } from './lib/inventory-documents.js';
 import { flavorKey, flavorName, readProductFlavors, serializeProductFlavors, validateFlavorPrice, writeProductFlavors } from './lib/product-flavors.js';
 import { recordProductView } from './lib/product-views.js';
-import { createStorefrontOrders, orderBalanceSpendStep, orderCashbackPercent, orderMetroDeliveryFee, orderMetroLines, orderTransferFeePerItem } from './lib/storefront-orders.js';
+import { createStorefrontOrders, orderBalanceSpendStep, orderCashbackPercent, orderMetroDeliveryFee, orderMetroLines } from './lib/storefront-orders.js';
 import { createStorefrontReferrals } from './lib/storefront-referrals.js';
 import { createOrderNotifier } from './lib/order-notifications.js';
 import { createOrderPush } from './lib/order-push.js';
+import { createStorefrontBot } from './lib/storefront-bot.js';
+import { checkoutSettings, messageSettings } from './lib/storefront-settings.js';
 import { verifiedTelegramUser } from './lib/telegram-auth.js';
 import { loadStorefrontProfile, loadStorefrontBalance } from './lib/storefront-profile.js';
 import { createStorefrontReviews } from './lib/storefront-reviews.js';
@@ -67,7 +69,12 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   const getSettings=key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key).value);
   const referrals=createStorefrontReferrals(db,{botToken,fail,settings:()=>getSettings('referral'),botUsername:()=>getSettings('shop').botUsername||'gas_shop_vape_bot'});
   const orderPush=createOrderPush(db,{fail,send:pushSend});
-  const storefrontOrders=createStorefrontOrders(db,{botToken,fail,referrals,enqueuePush:orderPush.enqueue});
+  const storefrontBot=createStorefrontBot(db,{
+    token:botToken,settings:()=>getSettings('texts'),shop:()=>getSettings('shop'),fetchImpl:telegramFetch,
+    canPoll:()=>botToken.split(':')[0]!==orderBotToken.split(':')[0] || !notifier.registrationEnabled
+  });
+  const storefrontOrders=createStorefrontOrders(db,{botToken,fail,referrals,enqueuePush:orderPush.enqueue,
+    enqueueBuyer:storefrontBot.enqueueOrder,getPayment:()=>getSettings('payment')});
   const customerHistory=createCustomerHistory(db,{botToken:profileToken,fail,orders:botToken?storefrontOrders:null});
   const customerBalances=createCustomerBalances(db,{fail,num,str});
   const reviewMedia=createReviewMedia(db,{directory:resolve(dirname(dbPath),'review-media'),botToken:profileToken,fail});
@@ -129,7 +136,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     writeoffs:db.prepare('SELECT id,reason,posted,total,comment,items,created_at FROM writeoffs WHERE deleted=0 ORDER BY id DESC').all()
       .map(row=>({...row,items:JSON.parse(row.items)})),
     referrals:referrals.adminList(),
-    banners:db.prepare('SELECT * FROM banners ORDER BY id').all().map(serializeBanner),shop:getSettings('shop'),referral:getSettings('referral')
+    banners:db.prepare('SELECT * FROM banners ORDER BY id').all().map(serializeBanner),shop:getSettings('shop'),payment:getSettings('payment'),texts:getSettings('texts'),referral:getSettings('referral')
   });
   async function body(req,maxSize=/^\/api\/(?:products|banners|images)(?:\/\d+)?$/.test(req.url?.split('?')[0])?750000:65536) {
     if(!req.headers['content-type']?.startsWith('application/json')) fail(415,'Ожидается JSON.');
@@ -206,11 +213,11 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           return json(res,200,handle(payload));
         }
         if(path==='/api/storefront'&&method==='GET') {
-          const shop=getSettings('shop');
+          const shop=getSettings('shop'), payment=getSettings('payment');
           delete shop.managerTelegramId;
           const catalog=productImages.serializeAll(db.prepare('SELECT id,name,sku,category,price,stock,image,description,short_description,image_fit,flavors,flavor_details FROM products WHERE active=1 AND visible=1 AND stock>0 AND deleted=0 ORDER BY sort_order,id DESC').all(),true)
             .map(product=>serializeProductFlavors(product,{storefront:true})).filter(Boolean);
-          return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:orderCashbackPercent,metro_delivery_fee:orderMetroDeliveryFee,transfer_fee_per_item:orderTransferFeePerItem,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog,banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
+          return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:orderCashbackPercent,metro_delivery_fee:orderMetroDeliveryFee,payment,transfer_fee_per_item:payment.mode==='per_item'?payment.value:0,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog,banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
         }
         if(path==='/api/storefront/referrals'&&method==='POST')return json(res,200,referrals.view(await body(req)));
         if(path==='/api/storefront/reviews'&&method==='GET'){
@@ -471,6 +478,17 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           saveSettings('shop',shop);
           return json(res,200,{ok:true});
         }
+        if(path==='/api/settings/payment'&&method==='PATCH') {
+          saveSettings('payment',checkoutSettings(await body(req),fail));
+          return json(res,200,{ok:true});
+        }
+        if(path==='/api/settings/texts'&&method==='PATCH') {
+          const texts=messageSettings(await body(req),fail);
+          const previous=getSettings('texts');
+          if(texts.welcome) texts.welcomeSince=previous.welcome ? previous.welcomeSince : Math.floor(Date.now()/1000);
+          saveSettings('texts',texts);
+          return json(res,200,{ok:true});
+        }
         if(path==='/api/settings/referral'&&method==='PATCH') {const b=await body(req);saveSettings('referral',{enabled:Boolean(bool(b.enabled)),bonus:num(b.bonus===undefined?(getSettings('referral').bonus??100):b.bonus,'Бонус',100000),percent:referralPercent(b.percent===undefined?(getSettings('referral').percent??5):b.percent),minPayout:num(b.minPayout===undefined?(getSettings('referral').minPayout??0):b.minPayout,'Минимальная выплата',1000000)});return json(res,200,{ok:true});}
         if(path==='/api/auth/password'&&method==='POST') {
           const b=await body(req);const current=passwordValue(b.current);const next=passwordValue(b.password);
@@ -498,9 +516,9 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   });
   server.requestTimeout=90000;
   server.headersTimeout=20000;
-  server.on('listening',()=>{notifier.start();orderPush.start();});
-  server.on('close',()=>{notifier.stop();orderPush.stop();reviewMedia.stop();db.close();});
-  return {server,db,notifier,orderPush};
+  server.on('listening',()=>{notifier.start();orderPush.start();storefrontBot.start();});
+  server.on('close',()=>{notifier.stop();orderPush.stop();storefrontBot.stop();reviewMedia.stop();db.close();});
+  return {server,db,notifier,orderPush,storefrontBot};
 }
 
 function validateCustomer(b) {

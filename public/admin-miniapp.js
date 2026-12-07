@@ -7,7 +7,7 @@ const $ = selector => document.querySelector(selector);
 const sections = {analytics:'Аналитика',products:'Товары',orders:'Заказы',journal:'Журнал'};
 const journalTypes = {all:'Все операции',purchase:'Закупки',sale:'Продажи',writeoff:'Списания',income:'Поступления',expense:'Расходы'};
 const orderTabs={new:'Новые',accepted:'В работе',completed:'Готовые',cancelled:'Отменены'};
-const orderActions={accepted:'Принять',completed:'Выполнить',cancelled:'Отменить'};
+const orderActions={accepted:'Принять',completed:'Выполнен',cancelled:'Отменить'};
 const journalIcons={purchase:'packageIn',sale:'bag',writeoff:'remove',income:'cash',expense:'cash'};
 const dateTime = new Intl.DateTimeFormat('ru-RU',{
   day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'
@@ -149,7 +149,7 @@ function orderCard(order) {
   const hasUsername=/^[a-z0-9_]{1,32}$/i.test(username);
   const userUrl=hasUsername?'https://t.me/'+username:
     Number.isSafeInteger(order.telegram_id)&&order.telegram_id>0?'tg://user?id='+order.telegram_id:'';
-  const actions=order.status==='new'?['accepted','cancelled']:order.status==='accepted'?['completed','cancelled']:[];
+  const actions=order.status==='new'?['accepted','cancelled']:order.status==='accepted'?['completed']:[];
   const meeting=order.meeting_date?.split('-').reverse().join('.');
   return `<article class="report-panel order-card" data-order="${order.id}" data-status="${order.status}">
     <div class="order-heading">

@@ -1417,3 +1417,61 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
   .embedded-admin .sidebar-bottom .account { margin: 0; padding: 8px 4px; border-color: var(--line); }
   .embedded-admin #toasts { bottom: calc(80px + var(--tg-nav-safe)); }
 }
+
+.shop-settings-layout { display: grid; gap: 12px; }
+.shop-settings-card form,
+.shop-welcome-button,
+.shop-commission,
+.shop-settings-card:has(.shop-message-field) { display: grid; gap: 12px; }
+.shop-settings-card:has(.shop-message-field) .section-heading { margin-bottom: 0; }
+.shop-settings-card :is(.field-hint,.shop-message-count) { color: var(--muted); font-size: 12px; }
+.shop-settings-card fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.shop-settings-card fieldset[hidden],
+.shop-welcome-button[hidden] { display: none; }
+.shop-settings-card legend { margin-bottom: 8px; padding: 0; color: var(--text); font-weight: 600; }
+.shop-payment-methods { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.shop-settings-card .shop-toggle { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.shop-settings-card .shop-toggle .switch { flex: 0 0 auto; margin: 0; }
+.shop-settings-card .shop-commission {
+  max-width: 480px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.shop-commission legend { padding-inline: 5px; }
+.shop-commission-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--raised, var(--bg));
+  padding: 3px;
+  gap: 3px;
+}
+.shop-commission-modes label { position: relative; cursor: pointer; }
+.shop-commission-modes input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.shop-commission-modes span {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  padding: 6px;
+  text-align: center;
+  border-radius: 6px;
+}
+.shop-commission-modes input:checked + span { background: var(--accent); color: #0c2020; font-weight: 600; }
+.shop-commission-modes input:focus-visible + span { outline: 2px solid var(--focus-ring, var(--accent)); }
+.shop-commission-value { position: relative; }
+.shop-settings-card .shop-commission-value input { min-height: 42px; margin: 0; padding-inline-end: 42px; }
+.shop-commission-value span { position: absolute; inset-inline-end: 14px; top: 50%; translate: 0 -50%; color: var(--muted); }
+.shop-message-field { display: grid; gap: 6px; min-width: 0; }
+.shop-message-field textarea { min-height: 94px; margin: 0; resize: vertical; }
+.shop-message-count { justify-self: end; font-variant-numeric: tabular-nums; }
+.shop-settings-card code { display: inline-block; padding-inline: 3px; background: var(--raised, var(--bg)); color: var(--text); }
+.shop-settings-card > .button { justify-self: start; }
+.order-detail-actions .order-complete-button { grid-column: 1 / -1; }
+
+@media (max-width: 760px) {
+  .shop-settings-card :is(textarea,input:not([type])) { font-size: 16px; }
+  .shop-settings-card .button { min-height: 44px; }
+  .shop-settings-card > .button { justify-self: stretch; }
+}

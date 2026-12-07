@@ -866,3 +866,5 @@ dialog .referral-rules :is(.referral-warning, .referral-tip) { padding: 10px; bo
 .product-flavor-row small { display: block; margin-top: 4px; color: #796671; font-size: 11px; }
 #product-quantity { display: flex; justify-content: flex-start; margin: 16px 0 0; }
 #product-cart { margin-top: 9px; color: var(--red); background: #fff0f3; box-shadow: none; }
+
+.checkout-payment .checkout-choices > label:only-child { grid-column: 1 / -1; }

@@ -10,7 +10,8 @@ import { digest } from '../lib/auth.js';
 import { createOrderNotifier } from '../lib/order-notifications.js';
 const directory = mkdtempSync(join(tmpdir(), 'shop-checkout-')), botToken = 'test-only:main-bot';
 let app, base;
-const pushAttempts = [];
+const pushAttempts = [], telegramCalls = [];
+let telegramUpdates = [];
 function signedUser(id = 702, date = Math.floor(Date.now() / 1000)) {
   const params = new URLSearchParams({ user: JSON.stringify({ id, first_name: 'Покупатель', username: 'buyer' }), auth_date: String(date), query_id: 'test' });
   const text = [...params].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `${key}=${value}`).join('\n');
@@ -18,7 +19,12 @@ function signedUser(id = 702, date = Math.floor(Date.now() / 1000)) {
   return params.toString();
 }
 before(async () => {
-  app = createApp({ dbPath: join(directory, 'shop.db'), botToken, pushSend: async (subscription, payload, options) => {
+  app = createApp({ dbPath: join(directory, 'shop.db'), botToken, telegramFetch: async (url, options) => {
+    const method = url.split('/').at(-1), payload = JSON.parse(options.body);
+    telegramCalls.push({ method, payload });
+    const result = method === 'getUpdates' ? telegramUpdates.filter(update => update.update_id >= payload.offset) : {};
+    return { ok: true, json: async () => ({ ok: true, result }) };
+  }, pushSend: async (subscription, payload, options) => {
     const wire = webPush.generateRequestDetails(subscription, payload, options);
     assert.equal(wire.headers['Content-Encoding'], 'aes128gcm');
     pushAttempts.push({ path: new URL(subscription.endpoint).pathname, payload: JSON.parse(payload) });
@@ -370,7 +376,7 @@ test('transfer charges per unit, preserves the fee on retry and includes it in o
   assert.equal(customerOrder.data.order.payable,850);
   assert.equal(customerOrder.data.order.payment_method,'transfer');
   const message = app.db.prepare('SELECT messages FROM order_notifications WHERE order_id=?').get(order.id).messages;
-  assert.match(message,/ДОПЛАТА ЗА ПЕРЕВОД: 150 ₽/);
+  assert.match(message,/КОМИССИЯ ЗА ПЕРЕВОД: 150 ₽/);
   assert.match(message,/К ОПЛАТЕ: 850 ₽ переводом/);
   assert.equal((await request('/orders/'+order.id,'PATCH',{status:'completed'},true)).status,200);
   const {transactions} = (await request('/bootstrap','GET',undefined,true)).data;
@@ -378,6 +384,87 @@ test('transfer charges per unit, preserves the fee on retry and includes it in o
   const cash = await request('/storefront/orders','POST',{...payload,request_key:randomUUID(),payment_method:'cash',transfer_fee:0});
   assert.equal(cash.status,201);
   assert.equal(cash.data.order.payable,700);
+});
+
+test('checkout uses current payment settings and retains the original fee on duplicate requests', async () => {
+  const save = body => request('/settings/payment', 'PATCH', body, true);
+  const payment = { cash: false, transfer: true, mode: 'percent', value: 2.67 };
+  for (const invalid of [{ cash: false, transfer: false }, { value: 101 }, { value: 2.678 }, { value: '2.67' }]) {
+    assert.equal((await save({ ...payment, ...invalid })).status, 400);
+  }
+  assert.equal((await request('/settings/payment', 'PATCH', payment)).status, 401);
+  assert.equal((await save(payment)).status, 200);
+  assert.deepEqual((await request('/storefront', 'GET')).data.payment, payment);
+  const id = product(6);
+  const payload = { ...bodyFor(id), init_data: signedUser(9410), delivery_method: 'metro', delivery_location: 'Речной вокзал' };
+  const submit = patch => request('/storefront/orders', 'POST', { ...payload, ...patch });
+  assert.equal((await submit({ payment_method: 'cash', transfer_fee: 0 })).status, 409);
+  assert.equal((await submit({ payment_method: 'transfer', transfer_fee: 100 })).status, 409);
+  assert.equal(stock(id), 6);
+  const created = await submit({ payment_method: 'transfer', transfer_fee: 11 });
+  assert.equal(created.status, 201);
+  assert.equal(created.data.order.payable, 511);
+  assert.equal((await save({ ...payment, cash: true, transfer: false })).status, 200);
+  assert.deepEqual((await submit({ payment_method: 'transfer', transfer_fee: 11 })).data.order, created.data.order);
+  assert.equal((await submit({ request_key: randomUUID(), payment_method: 'transfer' })).status, 409);
+  const cash = await submit({ request_key: randomUUID() });
+  assert.equal(cash.status, 201);
+  assert.equal(cash.data.order.payment_method, 'cash');
+  assert.equal(cash.data.order.transfer_fee, 0);
+  assert.equal((await save({ cash: true, transfer: true, mode: 'per_item', value: 15 })).status, 200);
+  const fixed = await submit({ request_key: randomUUID(), payment_method: 'transfer', transfer_fee: 30 });
+  assert.equal(fixed.status, 201);
+  assert.equal(fixed.data.order.payable, 530);
+});
+
+test('buyer bot only sends saved templates, with one message per checkout and actual order transition', async () => {
+  const customerId = 9411;
+  const chat = { type: 'private', id: customerId };
+  const from = { id: customerId, first_name: '<Мира>', last_name: 'Ли', username: 'mirali' };
+  const save = body => request('/settings/texts', 'PATCH', body, true);
+  assert.equal((await request('/settings/texts', 'PATCH', { welcome: 'Текст' })).status, 401);
+  assert.equal((await save({ welcomeButton: true, welcomeButtonUrl: 'http://example.test/miniapp' })).status, 400);
+  const welcome = 'Привет, <b>{fullName}</b>!';
+  const texts = {
+    welcome, placed: 'Заказ #{orderId} оформлен: {customerName}',
+    accepted: '  \n ', completed: 'Начислено {bonus}, баланс {bonus_balance}', cancelled: 'Заказ #{orderId} отменён',
+    welcomeButton: true, welcomeButtonLabel: 'В магазин', welcomeButtonUrl: 'https://example.test/miniapp'
+  };
+  assert.equal((await save(texts)).status, 200);
+  assert.equal((await request('/storefront', 'GET')).data.texts, undefined);
+  const date = Math.floor(Date.now() / 1000);
+  telegramUpdates = [
+    { update_id: 1, message: { date: date - 100, text: '/start', from, chat } },
+    { update_id: 2, message: { date, text: '/start', from, chat: { type: 'group', id: -1 } } },
+    { update_id: 3, message: { date, text: '/start info', from, chat } }
+  ];
+  await app.storefrontBot.tick();
+  const messages = () => telegramCalls.filter(call => call.method === 'sendMessage').map(call => call.payload);
+  assert.deepEqual(messages().map(message => message.text), ['Привет, <b>&lt;Мира&gt; Ли</b>!']);
+  assert.deepEqual(messages()[0].reply_markup.inline_keyboard[0][0], { text: 'В магазин', web_app: { url: 'https://example.test/miniapp' } });
+  assert.equal(messages()[0].chat_id, String(customerId));
+
+  const body = { ...bodyFor(product(6)), init_data: signedUser(customerId) };
+  const order = (await request('/storefront/orders', 'POST', body)).data.order;
+  assert.equal((await request('/storefront/orders', 'POST', body)).status, 200);
+  const update = (id, status, expected_status) => request('/orders/' + id, 'PATCH', { status, expected_status }, true);
+  assert.equal((await update(order.id, 'accepted', 'new')).status, 200);
+  assert.equal((await update(order.id, 'completed', 'accepted')).status, 200);
+  assert.equal((await update(order.id, 'completed', 'accepted')).status, 200);
+  await app.storefrontBot.tick();
+  await app.storefrontBot.tick();
+  const second = (await request('/storefront/orders', 'POST', { ...body, request_key: randomUUID() })).data.order;
+  await app.storefrontBot.tick();
+  assert.equal((await update(second.id, 'cancelled', 'new')).status, 200);
+  await app.storefrontBot.tick();
+  assert.deepEqual(messages().slice(1).map(message => message.text), [
+    `Заказ #${order.id} оформлен: Покупатель`, 'Начислено 20, баланс 20',
+    `Заказ #${second.id} оформлен: Покупатель`, `Заказ #${second.id} отменён`
+  ]);
+  assert.equal((await save({ welcome: '', placed: '', accepted: '', completed: '', cancelled: '' })).status, 200);
+  assert.equal((await request('/storefront/orders', 'POST', { ...body, request_key: randomUUID() })).status, 201);
+  await app.storefrontBot.tick();
+  assert.equal(messages().length, 5);
 });
 
 test('administrator subscriptions receive only new orders and can retry, expire and sign out', async () => {
