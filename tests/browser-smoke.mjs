@@ -368,6 +368,16 @@ try {
  await page.getByRole('button',{name:'Заблокировать клиента'}).click();await page.locator('.modal').waitFor({state:'detached'});
  assert.match(await page.locator('tbody tr').first().innerText(),/Заблокирован/);
  await page.reload();await page.locator('#main-content').waitFor();assert.equal(await page.locator('#login-form').count(),0);
+ const insertProduct=db.prepare("INSERT INTO products(name,sku,category,price,cost,stock,image) VALUES (?,?,?,100,50,1,'')");
+ for(let n=1;n<=31;n++)insertProduct.run('Тест пагинации '+n,'PAGE-'+n,'Пагинация');
+ await page.setViewportSize({width:1440,height:1080});
+ await page.goto(base+'/#products');
+ await page.reload();
+ await page.locator('[data-action=product-category][data-value=Пагинация]').click();
+ assert.equal(await page.locator('.products-table tbody tr').count(),30);
+ await page.getByRole('button',{name:'Следующая страница'}).click();
+ assert.equal(await page.locator('.products-table tbody tr').count(),1);
+ assert.equal(await page.getByRole('button',{name:'Следующая страница'}).isDisabled(),true);
  await page.getByRole('button',{name:'Аккаунт администратора',exact:true}).click();
  assert.equal(await page.locator('[data-action=settings]').count(),0);
  await page.getByRole('button',{name:'Выйти из аккаунта',exact:true}).click();

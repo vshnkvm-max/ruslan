@@ -9,7 +9,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const directory = mkdtempSync(join(tmpdir(), 'shop-checkout-browser-')), botToken = 'test:checkout';
 const { server, db } = createApp({ dbPath: join(directory, 'shop.db'), botToken });
 db.prepare("INSERT INTO admins(username,password) VALUES ('admin',?)").run(hashPassword('checkout-test-password'));
-db.prepare("INSERT INTO products(id,name,sku,category,price,cost,stock,image) VALUES (1,'Тестовый товар','CHECKOUT','Категория',2300,1000,4,'')").run();
+db.prepare("INSERT INTO products(id,name,sku,category,price,cost,stock,image,description) VALUES (1,'Тестовый товар','CHECKOUT','Категория',2300,1000,4,'','Описание товара')").run();
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 const user = { id: 97531, first_name: 'Тестовый', last_name: 'Покупатель', username: 'testbuyer' };
@@ -42,6 +42,8 @@ try {
   await page.goto(base + '/miniapp'); await page.waitForFunction(()=>document.querySelector('#header-balance-value')?.textContent==='1 540'); await page.locator('[data-product="1"]').click();
   const addButtonBox = await page.locator('#product-add').boundingBox();
   await page.locator('[data-add="1"]').click();
+  assert.equal(await page.locator('#toast.visible').count(),0);
+  assert.equal(await page.locator('dialog').getByText('В наличии',{exact:true}).count(),0);
   const simpleQuantity=page.locator('#product-quantity');
   assert.equal(await page.locator('#product-add').isHidden(),true);
   const cartButtonBox = await page.locator('#product-cart').boundingBox();
@@ -298,6 +300,9 @@ try {
   await page.reload();
   await page.locator('[data-product="1"]').click();
   const flavors=page.locator('#product-flavors');
+  assert.equal(await flavors.getByRole('heading',{name:'Вкусы',exact:true}).count(),0);
+  assert.equal(await flavors.getByText(/^В наличии/).count(),0);
+  assert.ok(await flavors.evaluate(el=>el.previousElementSibling.matches('.product-description')));
   const rows=flavors.locator('.product-flavor-row');
   assert.deepEqual(await rows.locator('strong').allTextContents(),['Ягода','Мята','Цитрус','Арбуз','Без выбора вкуса']);
   assert.equal(await page.locator('#product-add').count(),0);

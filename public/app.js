@@ -397,7 +397,7 @@ function renderProducts(){
   (state.category==='all'||p.category===state.category)&&
   (state.filter==='low'?p.stock>0&&p.stock<10:state.filter==='out'?p.stock===0:true));
  rows.sort(state.productSort==='name'?(a,b)=>a.name.localeCompare(b.name,'ru'):state.productSort==='price'?(a,b)=>a.price-b.price:(a,b)=>a.sort_order-b.sort_order||b.id-a.id);
- const pag=paginate(rows,'товаров',16);
+ const pag=paginate(rows,'товаров',30);
  return pageHeading('Товары',button('export','Экспорт','download','secondary')+button('add-product','Добавить товар'))+`
  <section class="panel catalog-panel">
   <div class="panel-tabs-row"><div class="tabs category-tabs" role="group" aria-label="Категории товаров">

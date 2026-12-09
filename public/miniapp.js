@@ -98,6 +98,16 @@ function lineStock(product, flavor) {
   return option ? option.stock ?? product.stock : product.flavors?.includes(flavor) ? product.stock : 0;
 }
 const linePrice = (product, flavor) => product.price + (flavorOption(product, flavor)?.markup ?? 0);
+const formatProductRating = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+function productRatingMarkup(average, count, detail = false) {
+  if (!count || !Number.isFinite(average)) return '';
+  const score = formatProductRating.format(average);
+  const label = `Оценка ${score} из 5 · отзывов: ${count}`;
+  const contents = `<span aria-hidden="true">★</span> ${score}${detail ? ` <small>(${count})</small>` : ''}`;
+  return detail
+    ? `<button type="button" class="product-score detail-score" data-scroll-product-reviews aria-label="${label}. К отзывам">${contents}</button>`
+    : `<span class="product-score catalog-score" role="img" aria-label="${label}">${contents}</span>`;
+}
 function productPriceMarkup(product) {
   const selections = [...(product.flavors ?? []), undefined];
   const prices = selections.filter(flavor => lineStock(product, flavor) > 0).map(flavor => linePrice(product, flavor));
@@ -218,7 +228,6 @@ function changeCart(key, delta, source) {
   if (delta > 0) {
     flyToCart(source);
     void animate(source, [{ transform: 'scale(.8)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }]);
-    if (activePage !== 'cart' || $('#details').open) notify('Товар добавлен в корзину');
   }
   if (activePage === 'cart') {
     renderCart();
@@ -489,6 +498,7 @@ function render(animateProducts = true) {
       <button class="product-open" data-product="${product.id}" aria-label="Открыть товар: ${escape(product.name)}">
         <div class="catalog-photo">${photo(product)}
           ${product.stock <= 0 ? '<span class="availability-badge">Нет в наличии</span>' : ''}
+          ${productRatingMarkup(product.rating,product.review_count)}
         </div>
         <div class="product-body">
           <h3>${escape(product.name)}</h3>
@@ -694,8 +704,7 @@ function quantityControls(key, name, quantity, canAdd) {
 }
 function productFlavorRows(product) {
   const selections = product.unassigned_stock > 0 ? [...product.flavors, undefined] : product.flavors;
-  return `<section class="product-flavors" id="product-flavors">
-    <h3>Вкусы</h3>
+  return `<section class="product-flavors" id="product-flavors" aria-label="Варианты товара">
     ${selections.map(flavor=>{
       const key=cartLineKey(product.id,flavor);
       const name=flavor??'Без выбора вкуса';
@@ -703,7 +712,7 @@ function productFlavorRows(product) {
       const stock=lineStock(product,flavor);
       const price=linePrice(product,flavor);
       const info=[...(product.flavor_stock_tracked || price!==product.price ? [moneyMarkup(price)] : []),
-        ...(product.flavor_stock_tracked ? [stock ? `В наличии ${stock} шт.` : 'Нет в наличии'] : [])].join(' · ');
+        ...(product.flavor_stock_tracked ? [stock ? `${stock} шт.` : 'Нет в наличии'] : [])].join(' · ');
       return `<div class="product-flavor-row" data-flavor-key="${escape(key)}">
         <div><strong>${escape(name)}</strong>${info?`<small>${info}</small>`:''}</div>${quantityControls(key,name,quantity,quantity<cartLineLimit(product,flavor,quantity))}
       </div>`;
@@ -714,11 +723,30 @@ function openProduct(id, { toReviews = false } = {}) {
   const product = data?.products.find(item => item.id === id);
   if (!product) return;
   $('#details').dataset.productId = id;
-  const description = formatted(product.short_description) + formatted(product.description);
-  show(`${productGallery(product)}<div class="product-title-row"><h2>${escape(product.name)}</h2><div class="product-title-actions"><button type="button" class="product-share" data-share-product="${product.id}" aria-label="Поделиться товаром">${icons.telegram}<span>Поделиться</span></button><button type="button" class="product-close" data-product-close aria-label="Закрыть товар">${icon('<path d="m6 6 12 12M18 6 6 18"/>')}</button></div></div><strong class="price">${productPriceMarkup(product)}</strong>
-    <p class="detail-stock">${product.stock > 0 ? 'В наличии' : 'Нет в наличии'}</p>
-    ${product.flavors?.length?productFlavorRows(product):`${description}<button class="primary-button" id="product-add" data-add="${product.id}">${icons.bag}<span>Добавить в корзину</span></button>
-      <div id="product-quantity" hidden>${quantityControls(product.id,product.name,0,true)}</div>`}<button class="primary-button" id="product-cart" data-open-cart hidden>Открыть корзину ${icons.arrow}</button>${product.flavors?.length?description:''}<section class="product-review-section" id="product-reviews"><h3>Отзывы</h3><p>Загружаем отзывы…</p></section>`, 'product');
+  const description = [product.short_description,product.description].filter(value=>value?.trim()).map(formatted).join('');
+  const hasVariants = Boolean(product.flavors?.length);
+  show(`${productGallery(product)}
+    <div class="product-title-row">
+      <h2>${escape(product.name)}</h2>
+      <div class="product-title-actions">
+        <button type="button" class="product-share" data-share-product="${product.id}" aria-label="Поделиться товаром">${icons.telegram}<span>Поделиться</span></button>
+        <button type="button" class="product-close" data-product-close aria-label="Закрыть товар">${icon('<path d="m6 6 12 12M18 6 6 18"/>')}</button>
+      </div>
+    </div>
+    <div class="product-price-row">
+      <strong class="price">${productPriceMarkup(product)}</strong>
+      <div id="product-score-slot">${productRatingMarkup(product.rating,product.review_count,true)}</div>
+    </div>
+    ${description ? `<div class="product-description">${description}</div>` : ''}
+    ${hasVariants ? productFlavorRows(product) : `
+      <div class="simple-product-actions">
+        <button type="button" class="primary-button" id="product-add" data-add="${product.id}" ${product.stock>0?'':'disabled'}>
+          ${icons.bag}<span>${product.stock>0?'Добавить в корзину':'Нет в наличии'}</span>
+        </button>
+        <div id="product-quantity" hidden>${quantityControls(product.id,product.name,0,true)}</div>
+      </div>`}
+    <button type="button" class="primary-button" id="product-cart" data-open-cart hidden>Открыть корзину ${icons.arrow}</button>
+    <section class="product-review-section" id="product-reviews" tabindex="-1"><h3>Отзывы</h3><p>Загружаем отзывы…</p></section>`, 'product');
   $('#gallery-track')?.addEventListener('scroll',updateGallery,{passive:true});
   updateProductAddButton();
   void loadProductReviews(id);
@@ -900,9 +928,11 @@ function loadProductReviews(id){
   try {
    const result=await requestPublicReviews(`/api/storefront/reviews?product_id=${id}&offset=${offset}`,isCurrent);
    if(!isCurrent())return;
-   if(offset===0 && result.total){
-    const average=Number(result.average).toLocaleString('ru-RU',{maximumFractionDigits:1});
-    container.querySelector('h3').innerHTML=`Отзывы <span>${result.total} · ${average} ★</span>`;
+   if(offset===0){
+    const slot=$('#product-score-slot');
+    const hasFocus=slot.contains(document.activeElement);
+    slot.innerHTML=productRatingMarkup(result.average,result.total,true);
+    if(hasFocus)(slot.firstElementChild||container).focus({preventScroll:true});
    }
    const cards=result.items.map(review=>reviewCard(review,{showProduct:false})).join('');
    list.insertAdjacentHTML('beforeend',cards||(!offset?'<p>Об этом товаре пока нет отзывов.</p>':''));
@@ -1982,6 +2012,12 @@ function handleCartAction(event) {
  if(event.target.closest('[data-confirm-checkout]')){void confirmCheckout();return;}
  if(event.target.closest('[data-cancel-checkout]')){void closeDetails();return;}
  if(event.target.closest('[data-product-close]')){void closeDetails();return;}
+ if(event.target.closest('[data-scroll-product-reviews]')){
+  const reviews=$('#product-reviews');
+  reviews.focus({preventScroll:true});
+  reviews.scrollIntoView({block:'start'});
+  return;
+ }
  const share=event.target.closest('[data-share-product]');if(share){void shareProduct(Number(share.dataset.shareProduct));return;}
  const dot=event.target.closest('[data-gallery-dot]');if(dot){const track=$('#gallery-track');track.scrollTo({left:Number(dot.dataset.galleryDot)*track.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});return;}
  const step=event.target.closest('[data-gallery-step]');

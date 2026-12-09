@@ -123,7 +123,10 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   };
   const getAdminSession=req=>req.headers.authorization===undefined?getSession(req):getMiniappSession(req);
   const saveSettings=(key,value)=> db.prepare('UPDATE settings SET value=? WHERE key=?').run(JSON.stringify(value),key);
-  const products=()=>productImages.serializeAll(db.prepare(`SELECT p.*, (SELECT AVG(rating) FROM reviews WHERE product_id=p.id AND status='published') AS rating, (SELECT COUNT(*) FROM reviews WHERE product_id=p.id AND status='published') AS review_count FROM products p WHERE p.deleted=0 ORDER BY p.sort_order,p.id DESC`).all()).map(serializeProductFlavors);
+  const publicRatings=`(SELECT AVG(rating) FROM reviews WHERE product_id=p.id AND status='published') AS rating,
+    (SELECT COUNT(*) FROM reviews WHERE product_id=p.id AND status='published') AS review_count`;
+  const products=()=>productImages.serializeAll(db.prepare(`SELECT p.*, ${publicRatings}
+    FROM products p WHERE p.deleted=0 ORDER BY p.sort_order,p.id DESC`).all()).map(serializeProductFlavors);
   const bannerPath=row=>row.image?`/api/banner-images/${row.id}?v=${digest(row.image)}`:'';
   const serializeBanner=row=>({...row,image:bannerPath(row)});
   const categories=()=>[...new Set([...getSettings('categories'),...db.prepare("SELECT DISTINCT category FROM products WHERE deleted=0 AND category!=''").all().map(p=>p.category)])].filter(Boolean);
@@ -215,7 +218,8 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
         if(path==='/api/storefront'&&method==='GET') {
           const shop=getSettings('shop'), payment=getSettings('payment');
           delete shop.managerTelegramId;
-          const catalog=productImages.serializeAll(db.prepare('SELECT id,name,sku,category,price,stock,image,description,short_description,image_fit,flavors,flavor_details FROM products WHERE active=1 AND visible=1 AND stock>0 AND deleted=0 ORDER BY sort_order,id DESC').all(),true)
+          const catalog=productImages.serializeAll(db.prepare(`SELECT p.id,p.name,p.sku,p.category,p.price,p.stock,p.image,p.description,p.short_description,p.image_fit,p.flavors,p.flavor_details,${publicRatings}
+            FROM products p WHERE p.active=1 AND p.visible=1 AND p.stock>0 AND p.deleted=0 ORDER BY p.sort_order,p.id DESC`).all(),true)
             .map(product=>serializeProductFlavors(product,{storefront:true})).filter(Boolean);
           return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:orderCashbackPercent,metro_delivery_fee:orderMetroDeliveryFee,payment,transfer_fee_per_item:payment.mode==='per_item'?payment.value:0,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog,banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
         }

@@ -13,6 +13,7 @@ const buyer=reviewBuyer(db),other=reviewBuyer(db,202),product=reviewProduct(db,'
 reviewOrder(db,buyer,product);reviewOrder(db,buyer,expired,{age:8*86400000});reviewOrder(db,buyer,expired,{status:'new'});
 for(const [rating,text,date] of [[1,'Первый отзыв','2026-01-01'],[5,'Второй отзыв','2026-01-02'],[3,'Третий отзыв','2026-01-03']])db.prepare("INSERT INTO reviews(customer_id,product_id,rating,text,status,created_at,author_name) VALUES (?,?,?,?,'published',?,'Анна')").run(other,product,rating,text,date);
 for(let i=0;i<18;i++)db.prepare("INSERT INTO reviews(customer_id,product_id,rating,text,status,created_at,author_name) VALUES (?,?,3,?,'published','2026-01-04','Анна')").run(other,product,`Дополнительный отзыв ${i+1}`);
+db.prepare("INSERT INTO reviews(customer_id,product_id,rating,text,status,created_at) VALUES (?,?,1,'Скрытый отзыв','hidden','2026-01-05')").run(other,product);
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base=`http://127.0.0.1:${server.address().port}`;
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--disable-dev-shm-usage']});
 try{
@@ -31,9 +32,15 @@ try{
   }
   return route.continue();
  });
- await page.goto(base+'/miniapp');await page.locator(`[data-product="${product}"]`).click();
+ await page.goto(base+'/miniapp');
+ const card=page.locator(`[data-product="${product}"]`);
+ await card.getByRole('img',{name:'Оценка 3,0 из 5 · отзывов: 21',exact:true}).waitFor();
+ assert.equal(await page.locator(`[data-product="${expired}"] .catalog-score`).count(),0);
+ await card.click();
  const productReviews=page.locator('#product-reviews');
  await productReviews.locator('.review-card').nth(19).waitFor();
+ await page.getByRole('button',{name:'Оценка 3,0 из 5 · отзывов: 21. К отзывам',exact:true}).click();
+ assert.equal(await productReviews.evaluate(el=>document.activeElement===el),true);
  assert.equal(productAttempts,2,'the first product page retries a proxy error');
  assert.equal(await productReviews.locator('.review-product-name').count(),0);
  assert.equal(await productReviews.getByRole('button',{name:'Все отзывы о товаре'}).count(),0);
