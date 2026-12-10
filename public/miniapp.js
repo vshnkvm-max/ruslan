@@ -108,8 +108,8 @@ function productRatingMarkup(average, count, detail = false) {
     ? `<button type="button" class="product-score detail-score" data-scroll-product-reviews aria-label="${label}. К отзывам">${contents}</button>`
     : `<span class="product-score catalog-score" role="img" aria-label="${label}">${contents}</span>`;
 }
-function productDimensionsMarkup(product) {
-  return product.dimensions_cm ? `<span class="product-dimensions">${escape(product.dimensions_cm)} см</span>` : '';
+function productCardBadge(product) {
+  return product.card_badge ? `<span class="product-card-badge">${escape(product.card_badge)}</span>` : '';
 }
 function productPriceMarkup(product) {
   const selections = [...(product.flavors ?? []), undefined];
@@ -501,7 +501,7 @@ function render(animateProducts = true) {
       <button class="product-open" data-product="${product.id}" aria-label="Открыть товар: ${escape(product.name)}">
         <div class="catalog-photo">${photo(product)}
           <div class="catalog-photo-badges">
-            ${productDimensionsMarkup(product)}
+            ${productCardBadge(product)}
             ${productRatingMarkup(product.rating,product.review_count)}
             ${product.stock <= 0 ? '<span class="availability-badge">Нет в наличии</span>' : ''}
           </div>
@@ -733,7 +733,7 @@ function openProduct(id, { toReviews = false } = {}) {
   const hasVariants = Boolean(product.flavors?.length);
   show(`<div class="product-detail-photo">
       ${productGallery(product)}
-      ${productDimensionsMarkup(product)}
+      ${productCardBadge(product)}
     </div>
     <div class="product-title-row">
       <h2>${escape(product.name)}</h2>

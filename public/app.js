@@ -724,9 +724,10 @@ function productModal(id){
  <label>Название<input name="name" value="${e(p.name)}" required maxlength="200"></label>
  <label>Категория<input name="category" aria-label="Категория" value="${e(p.category)}" list="categories" maxlength="80" placeholder="Без категории"><datalist id="categories">${(state.data.categories||[]).map(c=>`<option value="${e(c)}">`).join('')}</datalist></label>
  <div class="form-grid three"><label>Цена, ₽<input name="price" type="number" min="0" max="100000000" step="1" required value="${p.price}"></label><label>Закупка, ₽<input name="cost" type="number" min="0" max="100000000" step="1" required value="${p.cost}"></label><label>Сортировка<input name="sort_order" type="number" min="0" max="1000000" step="1" required value="${p.sort_order}"></label></div>
- <div><label for="product-dimensions">Размер, см</label>
- <input id="product-dimensions" type="text" name="dimensions_cm" value="${e(p.dimensions_cm)}" placeholder="18 × 24" maxlength="32" aria-describedby="product-dimensions-hint">
- <p id="product-dimensions-hint" class="field-hint">Показывается на красной плашке слева. Пустое поле скрывает плашку.</p></div>
+ <div><label for="product-card-badge">Плашка на карточке</label>
+ <select id="product-card-badge" name="card_badge">
+  ${(state.data.productCardBadges||['']).map(badge=>`<option value="${e(badge)}" ${(p.card_badge||'')===badge?'selected':''}>${e(badge||'Без плашки')}</option>`).join('')}
+ </select></div>
  <label for="product-flavors">Вкусы</label><textarea id="product-flavors" name="flavors" rows="4" maxlength="4050" aria-describedby="product-flavors-hint">${e((p.flavors||[]).join('\n'))}</textarea>
  <p id="product-flavors-hint" class="field-hint">Один вкус в строке. Количество и наценку по вкусам можно указать в закупке.</p>
  <p class="field-hint">Остатки поступают через документы закупки.</p>

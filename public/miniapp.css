@@ -893,7 +893,7 @@ dialog .referral-rules :is(.referral-warning, .referral-tip) { padding: 10px; bo
   pointer-events: none;
 }
 .catalog-score { margin-inline-start: auto; box-shadow: 0 1px 5px #3a203327; }
-.product-dimensions {
+.product-card-badge {
   max-width: 100%;
   padding: 5px 8px;
   border-radius: 9px;
@@ -904,7 +904,7 @@ dialog .referral-rules :is(.referral-warning, .referral-tip) { padding: 10px; bo
   line-height: 1.3;
 }
 .product-detail-photo { position: relative; }
-.product-detail-photo > .product-dimensions {
+.product-detail-photo > .product-card-badge {
   position: absolute;
   inset: 10px auto auto 10px;
   max-width: calc(100% - 20px);

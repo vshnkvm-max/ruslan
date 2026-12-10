@@ -153,7 +153,7 @@ try {
  await page.locator('[data-description-color=product-description]').fill('#ff0000');
  assert.equal(await page.locator('.description-preview h2 span').evaluate(el=>getComputedStyle(el).color),'rgb(255, 0, 0)');
  await page.getByLabel('Цена, ₽',{exact:true}).fill('1200');
- await page.getByLabel('Размер, см',{exact:true}).fill('12 x 30');
+ await page.getByLabel('Плашка на карточке',{exact:true}).selectOption('Хрупкое');
  assert.equal(await page.locator('#product-form [name=stock]').count(),0);assert.equal(await page.getByLabel('Сортировка',{exact:true}).inputValue(),'100');
  await page.getByLabel('Фото товара',{exact:true}).setInputFiles({name:'photo.png',mimeType:'image/png',buffer:Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=32;c.height=32;const ctx=c.getContext('2d');ctx.fillStyle='#087fff';ctx.fillRect(0,0,32,32);return c.toDataURL('image/png').split(',')[1];}),'base64')});
  await page.locator('#product-photo-preview img').waitFor();
@@ -164,7 +164,7 @@ try {
  await page.locator('.catalog-table-row .record-name').click();
  await page.getByRole('button',{name:'Редактировать',exact:true}).click();
  assert.equal(await page.getByLabel('Краткое описание',{exact:true}).inputValue(),'**Все цвета ✅**');
- assert.equal(await page.getByLabel('Размер, см',{exact:true}).inputValue(),'12 × 30');
+ assert.equal(await page.getByLabel('Плашка на карточке',{exact:true}).inputValue(),'Хрупкое');
  assert.equal(await page.getByLabel('Цена, ₽',{exact:true}).inputValue(),'1200');assert.equal(await page.locator('.description-preview h2 span').innerText(),'Заголовок');
  await page.locator('#product-description').evaluate(el=>{el.value+='\n### Подзаголовок\n<img src=x onerror=alert(1)>';el.dispatchEvent(new Event('input',{bubbles:true}));});
  assert.equal(await page.locator('.description-preview h3').innerText(),'Подзаголовок');assert.equal(await page.locator('.description-preview img').count(),0);

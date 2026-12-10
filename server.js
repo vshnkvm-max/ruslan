@@ -48,6 +48,7 @@ const safeLink = v => {
   return v;
 };
 const imageKeys = legacyImages;
+const productCardBadges = ['', 'Хрупкое', 'Требует сборки', 'Беречь от влаги'];
 
 function imageValue(value, allowLegacy=false) {
  if(value===''||(allowLegacy&&imageKeys.includes(value)))return value;
@@ -92,7 +93,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     const p=validateProduct(b),sort=num(b.sort_order??100,'Сортировка',1000000),fit=choice(b.image_fit??'auto',['auto','contain','cover']);
     db.exec('BEGIN IMMEDIATE');
     try {
-      const r=db.prepare('INSERT INTO products (name,sku,category,price,cost,stock,active,image,description,short_description,dimensions_cm,sort_order,create_key,image_fit,flavors) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...p,sort,key,fit,flavors);
+      const r=db.prepare('INSERT INTO products (name,sku,category,price,cost,stock,active,image,description,short_description,card_badge,sort_order,create_key,image_fit,flavors) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...p,sort,key,fit,flavors);
       const id=Number(r.lastInsertRowid);
       productImages.replace(id,b);
       db.exec('COMMIT');return {id};
@@ -131,7 +132,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   const serializeBanner=row=>({...row,image:bannerPath(row)});
   const categories=()=>[...new Set([...getSettings('categories'),...db.prepare("SELECT DISTINCT category FROM products WHERE deleted=0 AND category!=''").all().map(p=>p.category)])].filter(Boolean);
   const bootstrap=()=>({
-    products:products(),...loadOrderHistory(db),orderDelivery:db.prepare('SELECT order_id,delivered_at,last_error FROM order_notifications').all(),categories:categories(),
+    products:products(),productCardBadges,...loadOrderHistory(db),orderDelivery:db.prepare('SELECT order_id,delivered_at,last_error FROM order_notifications').all(),categories:categories(),
     orderNotifications:{error:notifier.error,configured:notifier.configured,registrationEnabled:notifier.registrationEnabled,recipientCount:notifier.recipientCount,pending:db.prepare('SELECT COUNT(*) AS count FROM order_notifications WHERE delivered_at IS NULL').get().count},
     reviews:reviewMedia.serialize(db.prepare('SELECT r.*,c.name AS customer_name,p.name AS product_name FROM reviews r JOIN customers c ON c.id=r.customer_id JOIN products p ON p.id=r.product_id ORDER BY r.created_at DESC').all()),
     sales:db.prepare('SELECT * FROM sales WHERE deleted=0 ORDER BY id DESC').all().map(row=>({...row,items:JSON.parse(row.items)})),
@@ -218,7 +219,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
         if(path==='/api/storefront'&&method==='GET') {
           const shop=getSettings('shop'), payment=getSettings('payment');
           delete shop.managerTelegramId;
-          const catalog=productImages.serializeAll(db.prepare(`SELECT p.id,p.name,p.sku,p.category,p.price,p.stock,p.image,p.description,p.short_description,p.dimensions_cm,p.image_fit,p.flavors,p.flavor_details,${publicRatings}
+          const catalog=productImages.serializeAll(db.prepare(`SELECT p.id,p.name,p.sku,p.category,p.price,p.stock,p.image,p.description,p.short_description,p.card_badge,p.image_fit,p.flavors,p.flavor_details,${publicRatings}
             FROM products p WHERE p.active=1 AND p.visible=1 AND p.stock>0 AND p.deleted=0 ORDER BY p.sort_order,p.id DESC`).all(),true)
             .map(product=>serializeProductFlavors(product,{storefront:true})).filter(Boolean);
           return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:orderCashbackPercent,metro_delivery_fee:orderMetroDeliveryFee,payment,transfer_fee_per_item:payment.mode==='per_item'?payment.value:0,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog,banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
@@ -383,7 +384,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
             if(Object.keys(b).length===1&&'active' in b){db.prepare('UPDATE products SET active=? WHERE id=?').run(bool(b.active),id);return json(res,200,{ok:true});}
             const saved=db.prepare('SELECT * FROM products WHERE id=?').get(id);
             if(b.stock!==undefined&&b.stock!==saved.stock)fail(400,'Остатки изменяются через документы закупки.');
-            b.sku??=saved.sku;b.short_description??=saved.short_description;b.dimensions_cm??=saved.dimensions_cm;b.stock??=saved.stock;
+            b.sku??=saved.sku;b.short_description??=saved.short_description;b.card_badge??=saved.card_badge;b.stock??=saved.stock;
             const p=validateProduct(b),sort=num(b.sort_order??saved.sort_order,'Сортировка',1000000),fit=choice(b.image_fit??saved.image_fit,['auto','contain','cover']);
             db.exec('BEGIN IMMEDIATE');
             try {
@@ -399,7 +400,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
                 writeProductFlavors(db,id,inventory);
               }
               for(const option of inventory.flavors.values())validateFlavorPrice(b.price,option.markup,fail);
-              db.prepare('UPDATE products SET name=?,sku=?,category=?,price=?,cost=?,stock=?,active=?,image=?,description=?,short_description=?,dimensions_cm=?,sort_order=?,image_fit=? WHERE id=?').run(...p,sort,fit,id);
+              db.prepare('UPDATE products SET name=?,sku=?,category=?,price=?,cost=?,stock=?,active=?,image=?,description=?,short_description=?,card_badge=?,sort_order=?,image_fit=? WHERE id=?').run(...p,sort,fit,id);
               productImages.replace(id,b,saved);
               if(b.visible!==undefined){if(b.visible&&saved.stock===0)fail(400,'Нет остатка. Сначала оформите закупку.');db.prepare('UPDATE products SET visible=? WHERE id=?').run(bool(b.visible),id);}
               db.exec('COMMIT');
@@ -541,18 +542,8 @@ function validateFlavors(values) {
   return flavors;
 }
 
-function validateProductDimensions(value) {
-  const size = str(value??'','Размер',32,false);
-  if (!size) return '';
-  const dimensions = size.replace(/\s*см$/iu,'').trim().split(/\s*[xх×]\s*/iu);
-  if (dimensions.length > 3 || dimensions.some(part=>!/^\d{1,4}(?:[.,]\d{1,2})?$/.test(part) || Number(part.replace(',','.')) <= 0)) {
-    fail(400,'Укажите от одного до трёх размеров в сантиметрах, например 18 × 24.');
-  }
-  return dimensions.map(part=>String(Number(part.replace(',','.'))).replace('.',',')).join(' × ');
-}
-
 function validateProduct(b) {
-  return [str(b.name,'Название'),str(b.sku,'Артикул',40),str(b.category??'','Категория',80,false),num(b.price,'Цена'),num(b.cost,'Закупочная цена'),num(b.stock,'Остаток',1000000),bool(b.active),'',str(b.description,'Описание',2000,false),str(b.short_description??'','Краткое описание',2000,false),validateProductDimensions(b.dimensions_cm)];
+  return [str(b.name,'Название'),str(b.sku,'Артикул',40),str(b.category??'','Категория',80,false),num(b.price,'Цена'),num(b.cost,'Закупочная цена'),num(b.stock,'Остаток',1000000),bool(b.active),'',str(b.description,'Описание',2000,false),str(b.short_description??'','Краткое описание',2000,false),choice(b.card_badge??'',productCardBadges)];
 }
 function validateBanner(b) {
   if(!/^#[0-9a-f]{6}$/i.test(b.color)) fail(400,'Некорректный цвет.');

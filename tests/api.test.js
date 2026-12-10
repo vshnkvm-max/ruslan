@@ -67,25 +67,22 @@ test('product creation, validation, duplicate SKU, editing and public visibility
   const body={name:'Test product',sku:'TEST-001',category:'Для дома',price:2490,cost:1200,stock:0,active:true,image:'cup',description:'Test description'};
   assert.equal((await request('/products',{method:'POST',body:{...body,price:-1}})).res.status,400);
   assert.equal((await request('/products',{method:'POST',body:{...body,stock:1.5}})).res.status,400);
-  assert.equal((await request('/products',{method:'POST',body:{...body,dimensions_cm:'100 мг'}})).res.status,400);
-  const created=await request('/products',{method:'POST',body:{...body,dimensions_cm:'18 x 24.5 см'}});assert.equal(created.res.status,201);
+  assert.equal((await request('/products',{method:'POST',body:{...body,card_badge:'Произвольный текст'}})).res.status,400);
+  const created=await request('/products',{method:'POST',body:{...body,card_badge:'Хрупкое'}});assert.equal(created.res.status,201);
   assert.equal((await request('/products',{method:'POST',body})).res.status,409);
   const id=created.data.id;
   assert.ok(!(await request('/storefront',{auth:false})).data.products.some(p=>p.id===id));
   app.db.prepare('UPDATE products SET stock=1 WHERE id=?').run(id);body.stock=1;
   let storefront=(await request('/storefront',{auth:false})).data;
   const product=storefront.products.find(p=>p.id===id);assert.equal(product.price,2490);assert.equal(product.cost,undefined);
-  assert.equal(product.dimensions_cm,'18 × 24,5');
-  for(const dimensions_cm of ['1 × 2 × 3 × 4','0 × 8','<img>']){
-    const edit=await request(`/products/${id}`,{method:'PATCH',body:{...body,dimensions_cm}});
-    assert.equal(edit.res.status,400);
-  }
+  assert.equal(product.card_badge,'Хрупкое');
+  assert.equal((await request(`/products/${id}`,{method:'PATCH',body:{...body,card_badge:'<img>'}})).res.status,400);
   assert.equal((await request(`/products/${id}`,{method:'PATCH',body:{...body,name:'Updated product',active:false}})).res.status,200);
   storefront=(await request('/storefront',{auth:false})).data;assert.ok(!storefront.products.some(p=>p.id===id));
   const saved=(await request('/bootstrap')).data.products.find(p=>p.id===id);assert.equal(saved.name,'Updated product');assert.equal(saved.stock,1);
-  assert.equal(saved.dimensions_cm,'18 × 24,5');
-  assert.equal((await request(`/products/${id}`,{method:'PATCH',body:{...body,dimensions_cm:''}})).res.status,200);
-  assert.equal((await request('/storefront',{auth:false})).data.products.find(p=>p.id===id).dimensions_cm,'');
+  assert.equal(saved.card_badge,'Хрупкое');
+  assert.equal((await request(`/products/${id}`,{method:'PATCH',body:{...body,card_badge:''}})).res.status,200);
+  assert.equal((await request('/storefront',{auth:false})).data.products.find(p=>p.id===id).card_badge,'');
 });
 test('customer blocking changes status and preserves order history',async()=>{
   assert.equal((await request('/customers/1',{method:'PATCH',body:{banned:true}})).res.status,200);
