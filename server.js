@@ -446,9 +446,10 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           return json(res,repeated?200:201,{id});
         }
         if(path==='/api/banners'&&method==='POST') {const p=validateBanner(await body(req));const r=db.prepare('INSERT INTO banners (title,subtitle,color,link,active,image,description) VALUES (?,?,?,?,?,?,?)').run(...p);return json(res,201,{id:Number(r.lastInsertRowid)});}
-        const documentMatch=path.match(/^\/api\/(purchases|sales)(?:\/(\d+))?$/);
+        const documentMatch=path.match(/^\/api\/(purchases|sales|writeoffs)(?:\/(\d+))?$/);
         if(documentMatch&&['POST','PATCH','DELETE'].includes(method)){
-          const kind=documentMatch[1]==='sales'?'sale':'purchase',id=documentMatch[2]?Number(documentMatch[2]):null;
+          const kind={purchases:'purchase',sales:'sale',writeoffs:'writeoff'}[documentMatch[1]];
+          const id=documentMatch[2]?Number(documentMatch[2]):null;
           if((method==='POST'&&id)||(method!=='POST'&&!id))fail(405,'Метод не поддерживается.');
           const result=method==='DELETE'?documents.remove(kind,id):documents.save(kind,id,await body(req,1024*1024));
           return json(res,method==='POST'&&!result.repeated?201:200,result);

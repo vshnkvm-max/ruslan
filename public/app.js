@@ -932,14 +932,67 @@ async function saveCustomerBalance(form,fields){
  }
  customerBalanceDrafts.delete(id);await refresh();if(form.isConnected)closeModal();toast(result.repeated?'Предыдущее сохранение подтверждено':'Баланс клиента сохранён');
 }
+const stockDocuments={
+ purchase:{route:'purchases',label:'Закупка',field:'supplier',party:'Поставщик',placeholder:'Название поставщика',unit:'Цена закупки'},
+ sale:{route:'sales',label:'Продажа',field:'customer',party:'Покупатель',placeholder:'Имя покупателя',unit:'Цена продажи'},
+ writeoff:{route:'writeoffs',label:'Списание',field:'reason',party:'Причина списания',placeholder:'Например, повреждение товара',unit:'Себестоимость'}
+};
 let purchaseDraft=null,purchaseCategory=null,purchaseOptionsId=null,purchaseKind='purchase',documentEditing=true;
 function purchaseModal(id,kind='purchase',editing=false){
  purchaseKind=kind;purchaseCategory=null;purchaseOptionsId=null;
- const saved=(state.data[kind==='sale'?'sales':'purchases']||[]).find(p=>p.id===id);
- documentEditing=!saved||!saved.posted||editing;const locked=!documentEditing,label=kind==='sale'?'Продажа':'Закупка';
- purchaseDraft=saved?{...saved,items:saved.items.map(i=>({...i,cost:kind==='sale'?i.price:i.cost})),posted:Boolean(saved.posted)}:{supplier:'',customer:'',store:'',posted:true,paid:0,comment:'',items:[],request_key:crypto.randomUUID()};
+ const {route,label,field,party,placeholder,unit}=stockDocuments[kind];
+ const writeoff=kind==='writeoff';
+ const saved=(state.data[route]||[]).find(document=>document.id===id);
+ documentEditing=!saved||!saved.posted||editing;
+ const locked=!documentEditing;
+ purchaseDraft=saved
+  ? {...saved,items:saved.items.map(item=>({...item,cost:kind==='sale'?item.price:item.cost})),posted:Boolean(saved.posted)}
+  : {[field]:'',posted:true,paid:0,comment:'',items:[],request_key:crypto.randomUUID()};
  if(documentEditing)for(const item of purchaseDraft.items)if(item.flavors)item.flavors=editableDocumentFlavors(item);
- openModal(saved?`${label} #${saved.id}`:`Создание документа / ${kind==='sale'?'продажа':'закупка'}`,'',`<div class="purchase-layout"><aside class="purchase-catalog"><label>Поиск категорий и товаров<input type="search" id="purchase-search" placeholder="Категория или товар…"></label><div id="purchase-catalog-list"></div></aside><form id="purchase-form"><div class="purchase-actions">${locked?`<span class="badge published">Документ проведён</span><button type="button" class="button primary" data-action="edit-document" data-id="${saved.id}" data-kind="${kind}">Изменить документ</button>`:'<button type="submit" class="button primary">Сохранить</button>'}<button type="button" class="button secondary" data-action="purchase-print">Печать</button><span class="muted">${saved?dateTime(saved.created_at):'Новый документ'}</span></div><label class="purchase-posted"><input type="checkbox" name="posted" ${purchaseDraft.posted?'checked':''} ${locked?'disabled':''}> Документ проведён</label><div class="purchase-body"><h2>${label} ${saved?'#'+saved.id:''}</h2><label>${kind==='sale'?'Покупатель':'Поставщик'}<input name="${kind==='sale'?'customer':'supplier'}" required maxlength="200" placeholder="${kind==='sale'?'Имя покупателя':'Название поставщика'}" value="${e(kind==='sale'?purchaseDraft.customer:purchaseDraft.supplier)}" ${locked?'readonly':''}></label><div class="purchase-tabs" role="tablist" aria-label="Закупка"><button type="button" role="tab" aria-selected="true" data-action="purchase-tab" data-value="items" id="purchase-tab-items" aria-controls="purchase-items-panel">Товары</button><button type="button" role="tab" aria-selected="false" data-action="purchase-tab" data-value="payment" id="purchase-tab-payment" aria-controls="purchase-payment-panel">Счета и оплата</button></div><section id="purchase-items-panel" role="tabpanel" aria-labelledby="purchase-tab-items"><label class="sr-only" for="purchase-item-search">Поиск по товарам в документе</label><input type="search" id="purchase-item-search" placeholder="Поиск по товарам в документе"><div class="table-scroll"><table class="purchase-items-table"><thead><tr><th>№</th><th>Наименование</th><th>Код товара</th><th>Ед. изм.</th><th>Кол-во</th><th>Цена ${kind==='sale'?'продажи':'закупки'}, ₽</th><th>Итог, ₽</th><th></th></tr></thead><tbody id="purchase-rows"></tbody></table></div></section><section id="purchase-payment-panel" role="tabpanel" aria-labelledby="purchase-tab-payment" hidden><label>Оплачено, ₽<input name="paid" type="number" min="0" max="100000000" step="1" required value="${purchaseDraft.paid}" ${locked?'readonly':''}></label><p class="muted">${kind==='sale'?'Поступление':'Расход'} записывается на оплаченную сумму.</p></section><div class="purchase-totals"><div><span>Итого:</span><strong id="purchase-total"></strong></div><div><span>Оплачено:</span><strong id="purchase-paid"></strong></div><div><span>К оплате:</span><strong id="purchase-due"></strong></div></div><label>Комментарий<textarea name="comment" maxlength="2000" rows="4" ${locked?'readonly':''}>${e(purchaseDraft.comment)}</textarea></label><p class="statistics-note">${kind==='sale'?'При проведении списываются товары со склада.':'При проведении увеличиваются остатки и обновляется закупочная цена товаров.'} Черновик не меняет склад и финансы. Суммы — в целых рублях.</p><div class="form-error" role="alert"></div></div></form></div>`,true);
+ openModal(saved?`${label} #${saved.id}`:`Создание документа / ${label.toLocaleLowerCase('ru')}`,'',`
+  <div class="purchase-layout" data-document-kind="${kind}">
+   <aside class="purchase-catalog">
+    <label>Поиск категорий и товаров<input type="search" id="purchase-search" placeholder="Категория или товар…"></label>
+    <div id="purchase-catalog-list"></div>
+   </aside>
+   <form id="purchase-form">
+    <div class="purchase-actions">
+     ${locked?`<span class="badge published">Документ проведён</span><button type="button" class="button primary" data-action="edit-document" data-id="${saved.id}" data-kind="${kind}">Изменить документ</button>`:'<button type="submit" class="button primary">Сохранить</button>'}
+     <button type="button" class="button secondary" data-action="purchase-print">Печать</button>
+     <span class="muted">${saved?dateTime(saved.created_at):'Новый документ'}</span>
+     ${writeoff?'<div class="form-error" role="alert"></div>':''}
+    </div>
+    <label class="purchase-posted"><input type="checkbox" name="posted" ${purchaseDraft.posted?'checked':''} ${locked?'disabled':''}> Документ проведён</label>
+    <div class="purchase-body">
+     <h2>${label}${saved?' #'+saved.id:''}</h2>
+     <label>${party}<input name="${field}" required maxlength="200" placeholder="${placeholder}" value="${e(purchaseDraft[field])}" ${locked?'readonly':''}></label>
+     ${writeoff?'':`<div class="purchase-tabs" role="tablist" aria-label="${label}">
+      <button type="button" role="tab" aria-selected="true" data-action="purchase-tab" data-value="items" id="purchase-tab-items" aria-controls="purchase-items-panel">Товары</button>
+      <button type="button" role="tab" aria-selected="false" data-action="purchase-tab" data-value="payment" id="purchase-tab-payment" aria-controls="purchase-payment-panel">Счета и оплата</button>
+     </div>`}
+     <section id="purchase-items-panel" ${writeoff?'aria-label="Товары"':'role="tabpanel" aria-labelledby="purchase-tab-items"'}>
+      <label class="sr-only" for="purchase-item-search">Поиск по товарам в документе</label>
+      <input type="search" id="purchase-item-search" placeholder="Поиск по товарам в документе">
+      <div class="table-scroll"><table class="purchase-items-table">
+       <thead><tr><th>№</th><th>Наименование</th><th>Код товара</th><th>Ед. изм.</th><th>Кол-во</th><th>${unit}, ₽</th><th>Итог, ₽</th><th></th></tr></thead>
+       <tbody id="purchase-rows"></tbody>
+      </table></div>
+     </section>
+     ${writeoff?'':`<section id="purchase-payment-panel" role="tabpanel" aria-labelledby="purchase-tab-payment" hidden>
+      <label>Оплачено, ₽<input name="paid" type="number" min="0" max="100000000" step="1" required value="${purchaseDraft.paid}" ${locked?'readonly':''}></label>
+      <p class="muted">${kind==='sale'?'Поступление':'Расход'} записывается на оплаченную сумму.</p>
+     </section>`}
+     <div class="purchase-totals">
+      <div><span>${writeoff?'Стоимость списания':'Итого:'}</span><strong id="purchase-total"></strong></div>
+      ${writeoff?'':`<div><span>Оплачено:</span><strong id="purchase-paid"></strong></div>
+      <div><span>К оплате:</span><strong id="purchase-due"></strong></div>`}
+     </div>
+     <label>Комментарий<textarea name="comment" maxlength="2000" rows="4" ${locked?'readonly':''}>${e(purchaseDraft.comment)}</textarea></label>
+     <p class="statistics-note">${kind==='purchase'?'При проведении увеличиваются остатки и обновляется закупочная цена товаров.':'При проведении списываются товары со склада.'} Черновик не меняет остатки.</p>
+     ${writeoff?'':'<div class="form-error" role="alert"></div>'}
+    </div>
+   </form>
+  </div>`,true);
  $('.modal').classList.add('purchase-modal');renderPurchaseCatalog();renderPurchaseRows();
 }
 function purchaseLocked(){return !documentEditing;}
@@ -950,7 +1003,7 @@ function editableDocumentFlavors(item){
  const product=documentProduct(item);
  const saved=new Map((item.flavors??[]).map(row=>[row.name,row]));
  const options=new Map((product?.flavor_options??[]).map(option=>[option.name,option]));
- if(purchaseKind==='sale'&&(product?.unassigned_stock>0||saved.has(null)))options.set(null,{name:null});
+ if(purchaseKind!=='purchase'&&(product?.unassigned_stock>0||saved.has(null)))options.set(null,{name:null});
  for(const flavor of saved.values())if(!options.has(flavor.name))options.set(flavor.name,flavor);
  return [...options.values()].map(({name,markup=0})=>({
   name, quantity:saved.get(name)?.quantity??0, markup, originalMarkup:markup
@@ -997,19 +1050,26 @@ function addPurchaseFlavor(id){
  $(`[data-document-flavor="quantity"][data-index="${rows.length}"]`).focus();
 }
 function renderPurchaseCatalog(){
- const query=($('#purchase-search')?.value||'').toLocaleLowerCase('ru');
- const all=state.data.products.filter(p=>p.active);
- if(purchaseCategory===null){
-  const categories=[...new Set([...state.data.categories,...all.map(p=>p.category)])];
-  const visible=categories.filter(name=>name.toLocaleLowerCase('ru').includes(query)||all.some(p=>p.category===name&&p.name.toLocaleLowerCase('ru').includes(query)));
-  $('#purchase-catalog-list').innerHTML=visible.length?`<h3>Категории</h3>${visible.map(name=>`<button type="button" class="purchase-catalog-item" data-action="purchase-category" data-value="${e(name)}"><strong>${e(name||'Без категории')}</strong><span>${all.filter(p=>p.category===name).length} ${icon('chevron')}</span></button>`).join('')}`:'<p class="muted">Категории не найдены. Создайте товар в разделе «Товары».</p>';
+ const query=($('#purchase-search')?.value||'').trim().toLocaleLowerCase('ru');
+ const writeoff=purchaseKind==='writeoff';
+ const all=state.data.products.filter(product=>product.active&&(!writeoff||product.stock>0));
+ const directSearch=writeoff&&purchaseCategory===null&&query;
+ const list=$('#purchase-catalog-list');
+ if(purchaseCategory===null&&!directSearch){
+  const categories=[...new Set([...state.data.categories,...all.map(product=>product.category)])];
+  const visible=categories.filter(name=>name.toLocaleLowerCase('ru').includes(query)||all.some(product=>product.category===name&&product.name.toLocaleLowerCase('ru').includes(query)));
+  list.innerHTML=visible.length?`<h3>Категории</h3>${visible.map(name=>`<button type="button" class="purchase-catalog-item" data-action="purchase-category" data-value="${e(name)}"><strong>${e(name||'Без категории')}</strong><span>${all.filter(product=>product.category===name).length} ${icon('chevron')}</span></button>`).join('')}`:'<p class="muted">Категории не найдены.</p>';
   return;
  }
- const products=all.filter(p=>p.category===purchaseCategory&&p.name.toLocaleLowerCase('ru').includes(query));
- $('#purchase-catalog-list').innerHTML=`<button type="button" class="text-button purchase-back" data-action="purchase-categories">← Все категории</button><h3>${e(purchaseCategory||'Без категории')}</h3>`+(products.length?products.map(p=>`<button type="button" class="purchase-catalog-item ${purchaseDraft.items.some(i=>i.product_id===p.id)?'selected':''}" data-action="purchase-add" data-id="${p.id}" ${purchaseLocked()?'disabled':''}><strong>${e(p.name)}</strong><span>${money(purchaseKind==='sale'?p.price:p.cost)}<small>${p.stock} шт.</small></span></button>`).join(''):'<p class="muted">В этой категории товары не найдены.</p>');
+ const products=all.filter(product=>(directSearch||product.category===purchaseCategory)&&
+  [product.name,product.sku].some(value=>(value||'').toLocaleLowerCase('ru').includes(query)));
+ const header=directSearch?'<h3>Результаты поиска</h3>':
+  `<button type="button" class="text-button purchase-back" data-action="purchase-categories">← Все категории</button><h3>${e(purchaseCategory||'Без категории')}</h3>`;
+ list.innerHTML=header+(products.length?products.map(product=>`<button type="button" class="purchase-catalog-item ${purchaseDraft.items.some(item=>item.product_id===product.id)?'selected':''}" data-action="purchase-add" data-id="${product.id}" ${purchaseLocked()?'disabled':''}><strong>${e(product.name)}</strong><span>${money(purchaseKind==='sale'?product.price:product.cost)}<small>${product.stock} шт.</small></span></button>`).join(''):'<p class="muted">Товары не найдены.</p>');
 }
 function renderPurchaseRows(){
  const query=($('#purchase-item-search')?.value||'').toLocaleLowerCase('ru'),locked=purchaseLocked();
+ const writeoff=purchaseKind==='writeoff',unit=stockDocuments[purchaseKind].unit;
  $('#purchase-rows').innerHTML=purchaseDraft.items.map((item,i)=>({item,i})).filter(({item})=>item.name.toLocaleLowerCase('ru').includes(query)).map(({item,i})=>{
   const id=item.product_id;
   const expanded=purchaseOptionsId===id;
@@ -1017,17 +1077,20 @@ function renderPurchaseRows(){
   const name=hasOptions?`<button type="button" class="text-button purchase-option-link" data-action="purchase-options" data-id="${id}" aria-expanded="${expanded}">${e(item.name)} ${icon('chevron')}</button>`:`<strong>${e(item.name)}</strong>`;
   return `<tr><td>${i+1}</td><td>${name}</td><td>${e(item.sku)}</td><td>шт.</td>
     <td><input type="number" class="${item.flavors?'purchase-quantity-total':''}" data-purchase-quantity="${id}" aria-label="Количество ${e(item.name)}" min="1" max="1000000" step="1" required value="${item.quantity}" ${locked||item.flavors?'readonly':''}></td>
-    <td><input type="number" data-purchase-cost="${id}" aria-label="Цена ${purchaseKind==='purchase'?'закупки':'продажи'} ${e(item.name)}" min="0" max="100000000" step="1" required value="${item.cost}" ${locked?'readonly':''}></td>
+    <td>${writeoff?money(item.cost):`<input type="number" data-purchase-cost="${id}" aria-label="${unit} ${e(item.name)}" min="0" max="100000000" step="1" required value="${item.cost}" ${locked?'readonly':''}>`}</td>
     <td data-purchase-line="${id}">${money(item.quantity*item.cost)}</td><td>${locked?'':`<button type="button" class="icon-button danger" data-action="purchase-remove" data-id="${id}" aria-label="Убрать ${e(item.name)}">${icon('close')}</button>`}</td></tr>
     ${expanded&&hasOptions?renderDocumentFlavors(item,locked):''}`;
  }).join('')||'<tr><td colspan="8" class="purchase-empty">Выберите товары из списка слева</td></tr>';
  updatePurchaseTotals();
 }
 function updatePurchaseTotals(){
- const total=purchaseDraft.items.reduce((s,i)=>s+i.quantity*i.cost,0),paid=Number($('#purchase-form [name=paid]').value)||0;
- $('#purchase-total').textContent=money(total);$('#purchase-paid').textContent=money(paid);$('#purchase-due').textContent=money(total-paid);
+ const total=purchaseDraft.items.reduce((sum,item)=>sum+item.quantity*item.cost,0);
+ $('#purchase-total').textContent=money(total);
+ if(purchaseKind==='writeoff')return;
+ const paid=Number($('#purchase-form [name=paid]').value)||0;
+ $('#purchase-paid').textContent=money(paid);$('#purchase-due').textContent=money(total-paid);
 }
-function transactionModal(kind,id){const saved=state.data.transactions.find(t=>t.id==='t'+id);const preset={sale:['Продажа','income'],purchase:['Закупка','expense'],writeoff:['Списание','expense']}[kind];openModal(saved?'Изменить операцию':preset?preset[0]:'Новая операция','Запись в журнале операций. Остатки поступают через документы закупки.',`<form id="transaction-form" data-id="${id||''}">${preset?`<input type="hidden" name="type" value="${preset[1]}">`:`<label>Тип операции<select name="type" aria-label="Тип операции"><option value="expense" ${saved?.type==='expense'?'selected':''}>Расход</option><option value="income" ${saved?.type==='income'?'selected':''}>Поступление</option></select></label>`}<label>Описание<input name="description" required maxlength="200" value="${e(saved?.description||'')}"></label><div class="form-grid"><label>Категория<input name="category" value="${saved?e(saved.category):preset?preset[0]:''}" aria-label="Категория" list="transaction-categories" required maxlength="80" placeholder="Аренда"><datalist id="transaction-categories"><option>Аренда</option><option>Доставка</option><option>Реклама</option><option>Прочее</option></datalist></label><label>Сумма, ₽<input name="amount" type="number" min="1" max="100000000" step="1" required value="${saved?.amount||''}"></label></div>${formActions(saved?'Сохранить изменения':preset?'Сохранить документ':'Добавить операцию')}</form>`);}
+function transactionModal(id){const saved=state.data.transactions.find(t=>t.id==='t'+id);openModal(saved?'Изменить операцию':'Новая операция','Запись в журнале операций. Остатки поступают через документы закупки.',`<form id="transaction-form" data-id="${id||''}"><label>Тип операции<select name="type" aria-label="Тип операции"><option value="expense" ${saved?.type==='expense'?'selected':''}>Расход</option><option value="income" ${saved?.type==='income'?'selected':''}>Поступление</option></select></label><label>Описание<input name="description" required maxlength="200" value="${e(saved?.description||'')}"></label><div class="form-grid"><label>Категория<input name="category" value="${e(saved?.category)}" aria-label="Категория" list="transaction-categories" required maxlength="80" placeholder="Аренда"><datalist id="transaction-categories"><option>Аренда</option><option>Доставка</option><option>Реклама</option><option>Прочее</option></datalist></label><label>Сумма, ₽<input name="amount" type="number" min="1" max="100000000" step="1" required value="${saved?.amount||''}"></label></div>${formActions(saved?'Сохранить изменения':'Добавить операцию')}</form>`);}
 
 function exportData(){
  let rows,headers;
@@ -1154,14 +1217,6 @@ document.addEventListener('click',async event=>{
   else if(action==='manage-categories')manageCategories();
   else if(action==='move-category')moveCategory(Number(value),Number(value)+Number(el.dataset.step));
   else if(action==='operation-detail')operationModal(id);
-  else if(action==='writeoff-open'){
-   const doc=state.data.writeoffs.find(row=>row.id===id);
-   if(doc)openModal('Списание #'+id,doc.posted?'Проведён':'Черновик',`<p>${e(doc.reason)}</p>${doc.comment?`<p class="muted">${e(doc.comment)}</p>`:''}
-    <table class="document-preview"><thead><tr><th>Товар</th><th>Количество</th><th>Стоимость</th></tr></thead>
-    <tbody>${doc.items.flatMap(item=>item.flavors?.length?item.flavors.filter(option=>option.quantity).map(option=>({...item,quantity:option.quantity,name:item.name+' · '+(option.name??'Без варианта')})):[item])
-      .map(item=>`<tr><td>${e(item.name)}</td><td>${item.quantity}</td><td>${money(item.quantity*item.cost)}</td></tr>`).join('')}</tbody></table>
-    <p>Итого ${money(doc.total)}</p>`);
-  }
   else if(action==='delete-category')deleteCategoryModal(value);
   else if(action==='delete-customer')deleteRecordsModal('customers',[id]);
   else if(action==='delete-selected-customers')deleteRecordsModal('customers',[...state.customerSelected]);
@@ -1199,9 +1254,10 @@ document.addEventListener('click',async event=>{
   else if(action==='add-transaction')transactionModal();
   else if(action==='document-purchase'||action==='purchase-open')purchaseModal(action==='purchase-open'?id:undefined);
   else if(action==='document-sale'||action==='sale-open')purchaseModal(action==='sale-open'?id:undefined,'sale');
+  else if(action==='document-writeoff'||action==='writeoff-open')purchaseModal(action==='writeoff-open'?id:undefined,'writeoff');
   else if(action==='edit-document')purchaseModal(id,el.dataset.kind,true);
-  else if(action==='edit-operation'){if(['purchase','sale'].includes(el.dataset.kind))purchaseModal(id,el.dataset.kind,true);else if(el.dataset.kind==='order')orderModal(id);else transactionModal(undefined,id);}
-  else if(action==='delete-operation')openModal('Удалить операцию?','',`<p>Документ будет удалён из журнала. ${['purchase','sale'].includes(el.dataset.kind)?'Остатки и оплата будут пересчитаны. Изменение не выполнится, если оно приведёт к отрицательному остатку.':'Запись будет исключена из расчётов.'}</p><form id="operation-delete-form" data-id="${id}" data-kind="${el.dataset.kind}">${formActions('Удалить')}</form>`);
+  else if(action==='edit-operation'){if(Object.hasOwn(stockDocuments,el.dataset.kind))purchaseModal(id,el.dataset.kind,true);else if(el.dataset.kind==='order')orderModal(id);else transactionModal(id);}
+  else if(action==='delete-operation')openModal('Удалить операцию?','',`<p>Документ будет удалён из журнала. ${el.dataset.kind==='writeoff'?'Товары из проведённого списания вернутся на склад.':Object.hasOwn(stockDocuments,el.dataset.kind)?'Остатки и оплата будут пересчитаны. Изменение не выполнится, если оно приведёт к отрицательному остатку.':'Запись будет исключена из расчётов.'}</p><form id="operation-delete-form" data-id="${id}" data-kind="${el.dataset.kind}">${formActions('Удалить')}</form>`);
   else if(action==='purchase-category'||action==='purchase-categories'){purchaseCategory=action==='purchase-category'?value:null;$('#purchase-search').value='';renderPurchaseCatalog();}
   else if(action==='purchase-add'){
    if(purchaseLocked())return;
@@ -1226,7 +1282,6 @@ document.addEventListener('click',async event=>{
   else if(action==='purchase-remove'){if(purchaseLocked())return;purchaseDraft.items=purchaseDraft.items.filter(i=>i.product_id!==id);renderPurchaseRows();renderPurchaseCatalog();}
   else if(action==='purchase-tab'){for(const tab of ['items','payment']){document.getElementById('purchase-'+tab+'-panel').hidden=tab!==value;document.getElementById('purchase-tab-'+tab).setAttribute('aria-selected',String(tab===value));}}
   else if(action==='purchase-print'){$('#purchase-item-search').value='';renderPurchaseRows();window.print();}
-  else if(action.startsWith('document-'))transactionModal(action.slice(9));
   else if(action==='close-modal')dismissModal();
   else if(action==='backdrop-close'&&event.target===el)dismissModal();
   else if(action==='open-nav')setNavigation(true,el);
@@ -1345,7 +1400,7 @@ document.addEventListener('submit',async event=>{
  event.preventDefault();const form=event.target;const fd=new FormData(form);const b=Object.fromEntries(fd);const submit=$('[type=submit]',form);if(!submit||submit.disabled)return;submit.disabled=true;const submitHTML=submit.innerHTML;submit.textContent='Сохранение…';form.setAttribute('aria-busy','true');const errorNode=$('.form-error',form);if(errorNode)errorNode.textContent='';
  try {
   if(form.id==='login-form'){state.user=await api('/auth/login',{method:'POST',body:b});await refresh();}
-  else if(form.id==='operation-delete-form'){const routes={purchase:'purchases',sale:'sales',order:'orders',transaction:'transactions'};await api(`/${routes[form.dataset.kind]}/${form.dataset.id}`,{method:'DELETE'});await refresh();closeModal();toast('Операция удалена');}
+  else if(form.id==='operation-delete-form'){const kind=form.dataset.kind;const route=stockDocuments[kind]?.route??(kind==='order'?'orders':'transactions');await api(`/${route}/${form.dataset.id}`,{method:'DELETE'});await refresh();closeModal();toast('Операция удалена');}
   else if(form.id==='product-form'){for(const key of ['price','cost','stock','sort_order'])if(key in b)b[key]=Number(b[key]);b.images=JSON.parse(b.images);b.flavors=b.flavors.split(/\r?\n/).map(name=>name.trim()).filter(Boolean);b.active=fd.has('active');const id=form.dataset.id;if(id)b.visible=fd.has('visible');await mutate(id?`/products/${id}`:'/products',b,id?'PATCH':'POST',id?'Товар обновлён':'Товар добавлен');dismissModal();}
   else if(form.id==='delete-category-form'){await api('/categories',{method:'DELETE',body:b});state.category='all';state.selected.clear();await refresh();closeModal();toast('Категория удалена');}
   else if(form.id==='category-order-form'){await mutate('/categories/order',{names:form._categories},'PATCH','Порядок категорий сохранён');closeModal();}
@@ -1379,15 +1434,15 @@ document.addEventListener('submit',async event=>{
   }
   else if(form.id==='purchase-form'){
    if(!purchaseDraft.items.length)throw new Error('Добавьте товары в документ.');
-   const kind=purchaseKind,route=kind==='sale'?'sales':'purchases';
+   const kind=purchaseKind,{route}=stockDocuments[kind];
    const items=purchaseDraft.items.map(item=>({
     product_id:item.product_id,quantity:item.quantity,[kind==='sale'?'price':'cost']:item.cost,
-    flavors:item.flavors?.map(row=>({
+    flavors:item.flavors?.filter(row=>kind!=='writeoff'||row.quantity!==0).map(row=>({
      name:row.name,quantity:row.quantity,
      markup:kind==='purchase'&&row.markup!==row.originalMarkup?row.markup:undefined
     }))
    }));
-   const payload={...purchaseDraft,...b,posted:fd.has('posted'),paid:Number(b.paid),items};
+   const payload={...purchaseDraft,...b,posted:fd.has('posted'),paid:kind==='writeoff'?0:Number(b.paid),items};
    const saved=await api(purchaseDraft.id?`/${route}/${purchaseDraft.id}`:`/${route}`,{method:purchaseDraft.id?'PATCH':'POST',body:payload});
    await refresh();purchaseModal(saved.id,kind);toast(payload.posted?'Документ проведён':'Черновик сохранён');
   }

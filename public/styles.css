@@ -1475,3 +1475,17 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
   .shop-settings-card .button { min-height: 44px; }
   .shop-settings-card > .button { justify-self: stretch; }
 }
+
+[data-document-kind="writeoff"] .purchase-actions { flex-wrap: wrap; }
+[data-document-kind="writeoff"] .purchase-actions .form-error { flex-basis: 100%; }
+@media (max-width: 600px) {
+  [data-document-kind="writeoff"] #purchase-catalog-list { max-height: 34dvh; }
+  [data-document-kind="writeoff"] .purchase-items-table { min-width: 0; }
+  [data-document-kind="writeoff"] .purchase-items-table tr:not(.purchase-options) > :nth-child(1),
+  [data-document-kind="writeoff"] .purchase-items-table tr:not(.purchase-options) > :nth-child(3),
+  [data-document-kind="writeoff"] .purchase-items-table tr:not(.purchase-options) > :nth-child(4),
+  [data-document-kind="writeoff"] .purchase-items-table tr:not(.purchase-options) > :nth-child(6),
+  [data-document-kind="writeoff"] .purchase-items-table tr:not(.purchase-options) > :nth-child(7) { display: none; }
+  [data-document-kind="writeoff"] .purchase-items-table td:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+  [data-document-kind="writeoff"] .purchase-option-grid { grid-template-columns: minmax(0, 1fr) 88px; }
+}
