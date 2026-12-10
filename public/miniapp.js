@@ -103,10 +103,13 @@ function productRatingMarkup(average, count, detail = false) {
   if (!count || !Number.isFinite(average)) return '';
   const score = formatProductRating.format(average);
   const label = `Оценка ${score} из 5 · отзывов: ${count}`;
-  const contents = `<span aria-hidden="true">★</span> ${score}${detail ? ` <small>(${count})</small>` : ''}`;
+  const contents = `<span aria-hidden="true">★</span> ${score} <small>(${count})</small>`;
   return detail
     ? `<button type="button" class="product-score detail-score" data-scroll-product-reviews aria-label="${label}. К отзывам">${contents}</button>`
     : `<span class="product-score catalog-score" role="img" aria-label="${label}">${contents}</span>`;
+}
+function productDimensionsMarkup(product) {
+  return product.dimensions_cm ? `<span class="product-dimensions">${escape(product.dimensions_cm)} см</span>` : '';
 }
 function productPriceMarkup(product) {
   const selections = [...(product.flavors ?? []), undefined];
@@ -497,8 +500,11 @@ function render(animateProducts = true) {
     <article class="product" style="--item-index:${Math.min(index, 7)}">
       <button class="product-open" data-product="${product.id}" aria-label="Открыть товар: ${escape(product.name)}">
         <div class="catalog-photo">${photo(product)}
-          ${product.stock <= 0 ? '<span class="availability-badge">Нет в наличии</span>' : ''}
-          ${productRatingMarkup(product.rating,product.review_count)}
+          <div class="catalog-photo-badges">
+            ${productDimensionsMarkup(product)}
+            ${productRatingMarkup(product.rating,product.review_count)}
+            ${product.stock <= 0 ? '<span class="availability-badge">Нет в наличии</span>' : ''}
+          </div>
         </div>
         <div class="product-body">
           <h3>${escape(product.name)}</h3>
@@ -725,7 +731,10 @@ function openProduct(id, { toReviews = false } = {}) {
   $('#details').dataset.productId = id;
   const description = [product.short_description,product.description].filter(value=>value?.trim()).map(formatted).join('');
   const hasVariants = Boolean(product.flavors?.length);
-  show(`${productGallery(product)}
+  show(`<div class="product-detail-photo">
+      ${productGallery(product)}
+      ${productDimensionsMarkup(product)}
+    </div>
     <div class="product-title-row">
       <h2>${escape(product.name)}</h2>
       <div class="product-title-actions">
