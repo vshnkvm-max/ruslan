@@ -49,7 +49,7 @@ try {
  }
  await page.locator('nav a[href="#content"]').click();
  const shopForm=page.locator('#shop-form');
- assert.deepEqual(await shopForm.evaluate(form=>[...new FormData(form).keys()]),['botUsername','managerTelegramId']);
+ assert.deepEqual(await shopForm.evaluate(form=>[...new FormData(form).keys()]),['botUsername','managerTelegramId','managerTelegramUsername']);
  await page.getByRole('button',{name:/Баннеры/}).click();
  await page.getByRole('heading',{name:'Баннеров пока нет',exact:true}).waitFor();
  assert.equal(await page.locator('[data-action=preview],.content-aside').count(),0);
@@ -153,8 +153,8 @@ try {
  await page.locator('[data-description-color=product-description]').fill('#ff0000');
  assert.equal(await page.locator('.description-preview h2 span').evaluate(el=>getComputedStyle(el).color),'rgb(255, 0, 0)');
  await page.getByLabel('Цена, ₽',{exact:true}).fill('1200');
- await page.getByLabel('Плашка на карточке',{exact:true}).selectOption('Хрупкое');
- assert.equal(await page.locator('#product-form [name=stock]').count(),0);assert.equal(await page.getByLabel('Сортировка',{exact:true}).inputValue(),'100');
+ await page.getByLabel('Плашка на карточке',{exact:true}).fill('В комплекте 4 детали');
+ assert.equal(await page.locator('#product-form [name=stock]').count(),0);assert.equal(await page.getByLabel('Кэшбек, баллы',{exact:true}).inputValue(),'0');
  await page.getByLabel('Фото товара',{exact:true}).setInputFiles({name:'photo.png',mimeType:'image/png',buffer:Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=32;c.height=32;const ctx=c.getContext('2d');ctx.fillStyle='#087fff';ctx.fillRect(0,0,32,32);return c.toDataURL('image/png').split(',')[1];}),'base64')});
  await page.locator('#product-photo-preview img').waitFor();
  await page.locator('#product-form button[type=submit]').click();
@@ -164,7 +164,7 @@ try {
  await page.locator('.catalog-table-row .record-name').click();
  await page.getByRole('button',{name:'Редактировать',exact:true}).click();
  assert.equal(await page.getByLabel('Краткое описание',{exact:true}).inputValue(),'**Все цвета ✅**');
- assert.equal(await page.getByLabel('Плашка на карточке',{exact:true}).inputValue(),'Хрупкое');
+ assert.equal(await page.getByLabel('Плашка на карточке',{exact:true}).inputValue(),'В комплекте 4 детали');
  assert.equal(await page.getByLabel('Цена, ₽',{exact:true}).inputValue(),'1200');assert.equal(await page.locator('.description-preview h2 span').innerText(),'Заголовок');
  await page.locator('#product-description').evaluate(el=>{el.value+='\n### Подзаголовок\n<img src=x onerror=alert(1)>';el.dispatchEvent(new Event('input',{bubbles:true}));});
  assert.equal(await page.locator('.description-preview h3').innerText(),'Подзаголовок');assert.equal(await page.locator('.description-preview img').count(),0);
@@ -261,11 +261,14 @@ try {
  await page.locator('#category-form [type=submit]').click();await page.locator('.modal').waitFor({state:'detached'});
  await page.locator('[data-action=product-category]').filter({hasText:'UI category'}).click();
  assert.equal(await page.locator('.products-table tbody tr').count(),0);
- await page.locator('[data-action=product-category][data-value=all]').click();await page.locator('.sort-input').first().waitFor();
- const sortId=await page.locator('.sort-input').first().getAttribute('data-product-order');
- await page.locator('.sort-input').first().fill('42');await page.locator('.sort-input').first().press('Tab');
- await page.waitForFunction(id=>document.querySelector(`[data-product-order="${id}"]`)?.value==='42'&&!document.querySelector(`[data-product-order="${id}"]`)?.disabled,sortId);
- await page.reload();await page.locator(`[data-product-order="${sortId}"]`).waitFor();assert.equal(await page.locator(`[data-product-order="${sortId}"]`).inputValue(),'42');
+ await page.locator('[data-action=product-category][data-value=all]').click();
+ await page.getByRole('button',{name:'Сортировка',exact:true}).click();
+ const sortForm=page.locator('#product-sort-form');
+ const sortId=await sortForm.locator('[name=product_id]').inputValue();
+ await sortForm.getByLabel('Позиция в каталоге').fill('42');
+ await sortForm.getByRole('button',{name:'Сохранить порядок'}).click();
+ await sortForm.waitFor({state:'detached'});
+ assert.equal(db.prepare('SELECT sort_order FROM products WHERE id=?').get(Number(sortId)).sort_order,42);
  await page.locator('[data-action=open-product]').first().click();
  const drawer=await page.locator('.catalog-drawer').elementHandle();
  const hero=await page.locator('.catalog-drawer .tg-product-hero').elementHandle();

@@ -1,3 +1,4 @@
+import { loyaltyDefaults, orderCashback } from './checkout-loyalty.js';
 import { currency, escapeHtml as e, units } from './admin-report-view.js';
 
 const itemCount = new Intl.PluralRules('ru-RU');
@@ -55,6 +56,8 @@ export function renderCatalogResults(data,route,view,{icon,artwork,selection}) {
   }
   const products=available.filter(product=>(route.category===null||product.category===route.category)&&
     (!query||[product.name,product.sku,product.category].some(value=>(value??'').toLocaleLowerCase('ru').includes(query))));
+  if(view.sort==='name')products.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  if(view.sort==='price')products.sort((a,b)=>a.price-b.price);
   if(!products.length){
     const message=query?'По этому запросу ничего не найдено.':view.filter==='archived'?'В архиве пока пусто.':'В категории пока нет товаров.';
     return `<p class="tg-catalog-empty">${message}</p>`;
@@ -140,7 +143,7 @@ export function renderProductDetails(data,product,view,{icon,artwork},showHeadin
           <div><dt>Категория</dt><dd>${e(categoryName(product.category))}</dd></div>
           ${product.sku?`<div><dt>Артикул</dt><dd>${e(product.sku)}</dd></div>`:''}
           <div><dt>Остаток</dt><dd>${units(product.stock)} шт.</dd></div>
-          ${Number.isFinite(data.cashback_percent)?`<div><dt>Кэшбэк за единицу</dt><dd>${currency(Math.floor(product.price*data.cashback_percent/100))}</dd></div>`:''}
+          <div><dt>Кэшбек за единицу</dt><dd>${currency(orderCashback(data.loyalty||loyaltyDefaults,product.price,[{quantity:1,cashback_points:product.cashback_points}]))}</dd></div>
           <div><dt>По себестоимости</dt><dd>${currency(product.stock*product.cost)}</dd></div>
           <div><dt>По цене продажи</dt><dd>${currency(product.stock*product.price)}</dd></div>
           ${created&&Number.isFinite(created.getTime())?`<div><dt>Создан</dt><dd>${new Intl.DateTimeFormat('ru-RU').format(created)}</dd></div>`:''}

@@ -1,3 +1,4 @@
+import { loyaltyDefaults, orderCashback } from './checkout-loyalty.js';
 import { availablePayments, paymentDefaults, paymentLabels, transferCommission } from './checkout-payment.js';
 
 let telegram = window.Telegram?.WebApp;
@@ -1052,7 +1053,7 @@ function renderReferrals(){
   <section class="referral-card referral-rules">
    <h3>Как это работает</h3>
    <p>Зарабатывай бонусные рубли за каждого приглашенного друга.</p>
-   <p>Оплачивай бонусными рублями до 50% стоимости заказа.</p>
+   <p>Оплачивай бонусными рублями до ${checkoutLoyalty().maxSpendPercent}% стоимости товаров.</p>
    <p>Твоя награда зависит от суммы первого выполненного заказа друга и количества приглашенных в месяц.</p>
    <dl class="referral-rates"><div><dt>1–2 приглашенных</dt><dd>3%</dd></div><div><dt>3–5 приглашенных</dt><dd>5%</dd></div><div><dt>Более 5 приглашенных</dt><dd>7%</dd></div></dl>
    <p>Ставка закрепляется при переходе. У друга есть 7 дней, чтобы выполнить первый заказ.</p>
@@ -1267,6 +1268,24 @@ function orderMeetingDate(value){
 function orderFulfillment(order){
  return order.delivery?`<p class="order-fulfillment"><strong>${escape(order.delivery)}</strong>${order.address?`<span>${escape(order.address)}</span>`:''}</p>`:'';
 }
+function checkoutManagerContact(order) {
+  if(order.status==='cancelled')return '';
+  const username=/^[A-Za-z0-9_]{1,32}$/.test(order.manager_telegram_username||'')?order.manager_telegram_username:'';
+  const id=/^[1-9][0-9]{0,15}$/.test(order.manager_telegram_id||'')?order.manager_telegram_id:'';
+  if(!username&&!id)return '';
+  const date=order.meeting_date?.split('-').reverse().join('.') ||
+    new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(order.created_at));
+  const receiving=order.delivery==='Доставка по метро'&&order.address
+    ? 'м. '+order.address : [order.delivery,order.address].filter(Boolean).join(' · ');
+  const draft=`Здравствуйте! Пишу по заказу #${order.id}.\n\nДата: ${date}\nПолучение: ${receiving}`;
+  if(username){
+    const href=`https://t.me/${username}?text=${encodeURIComponent(draft)}`;
+    return `<a class="order-contact-button" href="${escape(href)}" data-order-telegram-link target="_blank" rel="noopener noreferrer">${icons.reviews}Написать менеджеру</a>
+      <p class="order-contact-note">Проверьте текст в Telegram и отправьте сообщение.</p>`;
+  }
+  return `<a class="order-contact-button" href="tg://user?id=${id}">${icons.reviews}Написать менеджеру</a>
+    <button type="button" class="secondary-button" data-copy-order-message="${escape(draft)}">Скопировать текст сообщения</button>`;
+}
 function orderPayment(order){
  return order.payment_method==='transfer'?'Перевод':'Наличные';
 }
@@ -1465,6 +1484,16 @@ function pendingCheckout() {
   } catch { return checkoutPending.get(cartKey) || null; }
 }
 function checkoutGoodsTotal() { return checkoutDraft?.items.reduce((sum,item)=>sum+item.price*item.quantity,0) || 0; }
+const checkoutLoyalty = () => data?.loyalty || {...loyaltyDefaults,percent:data?.cashback_percent ?? loyaltyDefaults.percent};
+function checkoutCashback() {
+  if (checkoutLocked && Number.isSafeInteger(checkoutDraft.cashback_due)) return checkoutDraft.cashback_due;
+  const loyalty=checkoutLoyalty();
+  const items=loyalty.mode==='per_item' ? checkoutDraft.items.map(item=>{
+    const current=data?.products.find(product=>product.id===item.product_id);
+    return {quantity:item.quantity,cashback_points:current?.cashback_points ?? item.cashback_points};
+  }) : [];
+  return orderCashback(loyalty,checkoutGoodsTotal(),items);
+}
 const checkoutSpendStep = () => data?.balance_spend_step ?? 50;
 const checkoutPaymentSettings = () => data?.payment || { ...paymentDefaults, value: data?.transfer_fee_per_item ?? paymentDefaults.value };
 const commissionNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
@@ -1484,7 +1513,7 @@ function checkoutBalance() {
 }
 function checkoutSpendLimit() {
   const step = checkoutSpendStep();
-  return Math.max(0,Math.floor(Math.min(checkoutBalance() ?? 0,checkoutGoodsTotal()/2)/step)*step);
+  return Math.max(0,Math.floor(Math.min(checkoutBalance() ?? 0,checkoutGoodsTotal()*checkoutLoyalty().maxSpendPercent/100)/step)*step);
 }
 const moscowDate = () => new Date().toLocaleDateString('sv-SE', {timeZone:'Europe/Moscow'});
 const checkoutWeekday = new Intl.DateTimeFormat('ru-RU', { weekday:'short', timeZone:'UTC' });
@@ -1664,7 +1693,9 @@ function refreshCheckoutPayment(editingRubles = false) {
   $('#checkout-rubles-available').textContent = balance === null ? 'Баланс пока недоступен.' : `Доступно: ${money(balance)}`;
   const spendHint = $('#checkout-rubles-limit');
   spendHint.hidden = checkoutLocked;
-  spendHint.textContent = `Максимум ${money(max)} (до 50% от заказа)`;
+  spendHint.textContent = `Максимум ${money(max)} (до ${checkoutLoyalty().maxSpendPercent}% стоимости товаров)`;
+  const cashback=checkoutCashback();
+  $('#checkout-cashback').textContent=(cashback?'+':'')+money(cashback);
   $('#checkout-wallet-amount').textContent = (spent ? '−' : '') + money(spent);
   $('#checkout-payable').textContent = money(checkoutGoodsTotal()+deliveryFee+transferFee-spent);
 }
@@ -1699,15 +1730,13 @@ function checkoutPaymentOptions(draft, selected = draft.payment_method) {
 function openCheckout() {
   if (checkoutSubmitting) return;
   const pending = pendingCheckout();
-  const items = pending?.items || cartItems().map(({ product, flavor, quantity, price }) => ({ product_id: product.id, flavor, name: productLineName(product, flavor), price, quantity }));
+  const items = pending?.items || cartItems().map(({ product, flavor, quantity, price }) => ({ product_id: product.id, flavor, name: productLineName(product, flavor), price, quantity, cashback_points:product.cashback_points ?? 0 }));
   if (!items.length) return;
   checkoutDraft = pending
     ? { payment_method:'cash', transfer_fee:0, ...pending }
     : { request_key: crypto.randomUUID(), items, balance_spend:0 };
   checkoutLocked = Boolean(pending);
   const total = checkoutGoodsTotal();
-  const cashbackPercent = Number(data?.cashback_percent) || 0;
-  const cashback = Math.floor(total * cashbackPercent / 100);
   show(`<h2>Подтверждение заказа</h2>
     ${pending ? '<p>Проверим, сохранился ли предыдущий заказ. Повторного списания не будет.</p>' : ''}
     ${checkoutMeetingDate()}
@@ -1744,7 +1773,7 @@ function openCheckout() {
         <div><dt>Списано баллов</dt><dd id="checkout-wallet-amount"></dd></div>
         <div><dt>Доставка</dt><dd id="checkout-delivery-fee"></dd></div>
         <div id="checkout-transfer-row" hidden><dt>Комиссия за перевод</dt><dd id="checkout-transfer-fee"></dd></div>
-        <div class="checkout-summary-reward"><dt>Кэшбек</dt><dd>${cashback ? '+' : ''}${moneyMarkup(cashback)}</dd></div>
+        <div class="checkout-summary-reward"><dt>Кэшбек</dt><dd id="checkout-cashback"></dd></div>
       </dl>
       <div class="checkout-summary-total"><strong id="checkout-payable-label">Итого</strong><strong id="checkout-payable">${moneyMarkup(total)}</strong></div>
     </section>
@@ -1788,6 +1817,7 @@ async function confirmCheckout() {
     draft.delivery_fee = method === 'metro' ? metroDeliveryFee() : 0;
     draft.payment_method = $('input[name="checkout-payment"]:checked').value;
     draft.transfer_fee = checkoutTransferFee(draft.payment_method);
+    draft.cashback_due = checkoutCashback();
     draft.commission_hint = draft.payment_method === 'transfer' ? commissionHint(checkoutPaymentSettings()) : '';
   }
   const confirm = $('[data-confirm-checkout]'), cancel = $('[data-cancel-checkout]');
@@ -1824,10 +1854,9 @@ async function confirmCheckout() {
     const { order } = result;
     const cancelled = order.status === 'cancelled';
     const title = `Заказ #${order.id} ${cancelled ? 'отменён' : 'принят'}`;
-    const managerId = !cancelled && /^[1-9][0-9]{0,15}$/.test(order.manager_telegram_id) ? order.manager_telegram_id : '';
     applyHeaderBalance(initData,order.balance_after);
     if ($('#details').open && modalVersion === dialogVersion) {
-      show(`<h2>${title}</h2>
+      show(`${cancelled?'':`<div class="order-success-icon">${icons.check}</div>`}<h2>${title}</h2>
         ${orderMeetingDate(order.meeting_date)}
         ${orderFulfillment(order)}
         <p class="order-payment-note"><strong>Оплата · ${orderPayment(order)}</strong></p>
@@ -1835,9 +1864,9 @@ async function confirmCheckout() {
         ${order.transfer_fee ? `<div class="checkout-subtotal"><span>Комиссия за перевод</span><strong>+${moneyMarkup(order.transfer_fee)}</strong></div>` : ''}
         ${order.balance_spent ? `<div class="checkout-subtotal"><span>${cancelled ? 'Возвращено рублей' : 'Оплата рублями'}</span><strong>${moneyMarkup(order.balance_spent)}</strong></div>` : ''}
         <div class="cart-total"><span>К оплате</span><strong>${moneyMarkup(order.payable??order.total)}</strong></div>
-        ${managerId ? `<p class="checkout-manager">Telegram ID менеджера <a href="tg://user?id=${managerId}">${managerId}</a></p>` : ''}
+        ${checkoutManagerContact(order)}
         <button class="primary-button" data-continue>Продолжить покупки${icons.arrow}</button>`, 'checkout');
-    } else notify(managerId ? `${title}. Telegram ID менеджера ${managerId}` : title);
+    } else notify(title);
     void load();
   } catch (error) {
     if ($('#details').open && modalVersion === dialogVersion) {
@@ -1989,6 +2018,27 @@ function handleCartAction(event) {
  const removeReview=event.target.closest('[data-remove-review-file]');if(removeReview&&reviewDraft&&!reviewDraft.busy){reviewDraft.files.splice(Number(removeReview.dataset.removeReviewFile),1);renderReviewForm();return;}
  if(event.target.closest('[data-review-more-choices]')&&reviewDraft&&!reviewDraft.busy){const draft=reviewDraft;draft.busy=true;void loadReviewEligibility(draft.productId,draft.next).then(result=>{if(reviewDraft===draft){draft.choices.push(...result.items);draft.next=result.next_offset;}}).catch(error=>{draft.error=error.message;}).finally(()=>{draft.busy=false;if(reviewDraft===draft&&$('#details').dataset.view==='review-form')renderReviewForm();});return;}
 
+ const contact=event.target.closest('[data-order-telegram-link]');
+ if(contact&&typeof telegram?.openTelegramLink==='function'){
+  try{telegram.openTelegramLink(contact.href);event.preventDefault();}catch { /* The link can still open normally. */ }
+  return;
+ }
+ const copyOrder=event.target.closest('[data-copy-order-message]');
+ if(copyOrder){
+  const showDraft=()=>{
+   if(!copyOrder.isConnected)return;
+   const input=document.createElement('textarea');
+   input.value=copyOrder.dataset.copyOrderMessage;
+   input.readOnly=true;
+   input.rows=4;
+   input.setAttribute('aria-label','Текст сообщения менеджеру');
+   copyOrder.replaceWith(input);input.select();
+  };
+  if(navigator.clipboard){
+   navigator.clipboard.writeText(copyOrder.dataset.copyOrderMessage).then(()=>notify('Текст скопирован')).catch(showDraft);
+  }else showDraft();
+  return;
+ }
  const dateCard=event.target.closest('[data-checkout-date]');
  if(dateCard){
   if(!dateCard.disabled && !checkoutLocked) {

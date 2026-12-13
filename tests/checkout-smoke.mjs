@@ -35,6 +35,7 @@ try {
   await saveSettings.click();
   await admin.locator('#shop-form .form-error').getByText('Укажите числовой Telegram ID менеджера, например 123456789.').waitFor();
   await managerInput.fill(`  ${managerId}\u00a0 `);
+  await admin.getByLabel('Username менеджера',{exact:true}).fill('@test_manager');
   const savedManager = admin.waitForResponse(response => response.url().endsWith('/api/settings/shop'));
   await saveSettings.click();
   assert.equal((await savedManager).status(), 200);
@@ -173,9 +174,13 @@ try {
   await page.getByRole('heading', { name: 'Заказ #1 принят', exact: true }).waitFor();
   assert.match(await page.locator('.order-fulfillment').innerText(),/Доставка по метро\s+Площадь Маркса/);
   assert.match(await page.locator('dialog .cart-total').innerText(),/1\s*700/);
-  const manager = page.locator('.checkout-manager');
-  assert.match(await manager.innerText(), /Telegram ID менеджера/);
-  assert.equal(await manager.getByRole('link', {name:managerId, exact:true}).getAttribute('href'), 'tg://user?id=' + managerId);
+  const manager = page.getByRole('link',{name:'Написать менеджеру',exact:true});
+  const managerLink = new URL(await manager.getAttribute('href'));
+  assert.equal(managerLink.origin+managerLink.pathname,'https://t.me/test_manager');
+  await page.evaluate(()=>{window.Telegram.WebApp.openTelegramLink=url=>{window.openedManagerChat=url;};});
+  await manager.click();
+  assert.equal(await page.evaluate(()=>window.openedManagerChat),managerLink.href);
+  assert.equal(managerLink.searchParams.get('text'),`Здравствуйте! Пишу по заказу #1.\n\nДата: ${meetingDate.split('-').reverse().join('.')}\nПолучение: м. Площадь Маркса`);
   assert.doesNotMatch(await page.locator('dialog').innerText(), /Менеджер свяжется/);
   assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock, 3);
   assert.equal(db.prepare('SELECT balance FROM customers WHERE telegram_id=97531').get().balance,840);
@@ -231,7 +236,7 @@ try {
   assert.equal(await decreaseRubles.isDisabled(),true);
   await page.locator('[data-confirm-checkout]').click(); await page.getByRole('heading', { name: 'Заказ #2 принят', exact: true }).waitFor();
   assert.match(await page.locator('.order-fulfillment').innerText(),/Доставка по адресу\s+улица Ленина, 10/);
-  await manager.getByRole('link', {name:managerId, exact:true}).waitFor();
+  assert.match(new URL(await manager.getAttribute('href')).searchParams.get('text'),/Пишу по заказу #2/);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM orders').get().n, 2); assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock, 2);
 
   await admin.goto(base + '/#orders');

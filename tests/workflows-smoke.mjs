@@ -30,7 +30,7 @@ try {
  await page.locator('.modal').waitFor({state:'detached'});
  await page.getByRole('button',{name:'Добавить товар',exact:true}).click();
  assert.equal(await page.locator('#product-form [name=stock]').count(),0);
- assert.equal(await page.getByLabel('Сортировка',{exact:true}).inputValue(),'100');
+ assert.equal(await page.getByLabel('Кэшбек, баллы',{exact:true}).inputValue(),'0');
  await page.getByLabel('Название',{exact:true}).fill('Workflow product');
  await page.locator('#product-form [name=category]').fill('Workflow category');
  await page.getByLabel('Цена, ₽',{exact:true}).fill('1000');
@@ -128,7 +128,8 @@ try {
  await mini.screenshot({path:'/tmp/shop-workflows-miniapp.png',fullPage:false});
  await mini.close();
  await page.locator('nav a[href="#products"]').click();
- await page.getByRole('button',{name:'Удалить Workflow product',exact:true}).click();
+ await page.locator(`[data-action=open-product][data-id="${product.id}"]`).click();
+ await page.locator('[data-action=delete-product]').click();
  await page.locator('#delete-records-form [type=submit]').click();
  await page.locator('.modal').waitFor({state:'detached'});
  assert.equal(db.prepare('SELECT deleted FROM products WHERE id=?').get(product.id).deleted,1);
@@ -137,7 +138,8 @@ try {
  await page.reload();await page.locator('.products-table').waitFor();
  await page.getByRole('searchbox').fill('Bulk workflow');
  await page.locator('#select-all').check();
- await page.getByRole('button',{name:'Удалить (2)',exact:true}).click();
+ await page.locator('[data-action=product-actions]').click();
+ await page.locator('[data-action=delete-selected-products]').click();
  await page.locator('#delete-records-form [type=submit]').click();
  await page.locator('.modal').waitFor({state:'detached'});
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM products WHERE name LIKE 'Bulk workflow %' AND deleted=0").get().n,0);

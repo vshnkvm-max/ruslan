@@ -56,10 +56,10 @@ async function loginMiniapp(base) {
   assert.match(csrf,/^[a-f0-9]{64}$/);
   return session;
 }
-function storefrontData(id) {
-  const params=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)),user:JSON.stringify({id})});
+function storefrontData(id,botToken=storefrontToken,authDate=Math.floor(Date.now()/1000)) {
+  const params=new URLSearchParams({auth_date:String(authDate),user:JSON.stringify(botToken===storefrontToken?{id}:{id,username:'testmanager'})});
   const text=[...params].sort(([a],[b])=>a.localeCompare(b)).map(([key,value])=>key+'='+value).join('\n');
-  const secret=createHmac('sha256','WebAppData').update(storefrontToken).digest();
+  const secret=createHmac('sha256','WebAppData').update(botToken).digest();
   params.set('hash',createHmac('sha256',secret).update(text).digest('hex'));
   return params.toString();
 }
@@ -240,6 +240,57 @@ test('operators manage reserved orders and post variant stock documents once', a
     const report=await send('admin-miniapp/report',{});
     assert.equal(report.suppliers[0].name,'Маяк');
     assert.ok(report.journal.some(row=>row.type==='writeoff'&&row.document_id===writeoffId));
+  } finally {
+    await new Promise(resolve=>server.close(resolve));
+    rmSync(directory,{recursive:true,force:true});
+  }
+});
+
+test('admin Telegram binding requires a password and a fresh launch signed by the admin bot', async () => {
+  const directory=mkdtempSync(join(tmpdir(),'shop-telegram-link-'));
+  const orderBotToken='1010000091:test-admin-link';
+  const telegramCalls=[];
+  const {server,db}=createApp({dbPath:join(directory,'shop.db'),botToken:storefrontToken,orderBotToken,
+    telegramFetch:async (url,options)=>{
+      const method=url.split('/').at(-1);
+      telegramCalls.push([method,JSON.parse(options.body)]);
+      return Response.json(method==='getMe'?{ok:true,result:{username:'testadminbot'}}:{ok:false,error_code:403},{status:method==='getMe'?200:403});
+    }});
+  try {
+    insertAdmin(db);
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const base='http://127.0.0.1:'+server.address().port;
+    const init_data=storefrontData(71,orderBotToken);
+    const launch=body=>post(base,'admin-miniapp/telegram-login',body);
+    assert.equal((await launch({init_data})).status,403);
+    const signed=await post(base,'admin-miniapp/login',{username:'admin',password,link_telegram:true,init_data});
+    assert.equal(signed.status,200);
+    const first=await signed.json();
+    const headers={Authorization:'Bearer '+first.session,'X-CSRF-Token':first.csrf};
+    assert.equal((await launch({init_data:storefrontData(71)})).status,403);
+    assert.equal((await launch({init_data:storefrontData(72,orderBotToken)})).status,403);
+    assert.equal((await launch({init_data:storefrontData(71,orderBotToken,Math.floor(Date.now()/1000)-601)})).status,403);
+    const login=await launch({init_data});
+    assert.equal(login.status,200);
+    const auto=await login.json();
+    assert.notEqual(auto.session,first.session);
+    assert.equal(await fetch(base+'/api/bootstrap',{headers:{Authorization:'Bearer '+auto.session}}).then(r=>r.status),200);
+
+    assert.equal((await post(base,'admin-miniapp/manager-contact',{init_data:storefrontData(72,orderBotToken)},headers)).status,403);
+    assert.equal((await post(base,'admin-miniapp/manager-contact',{init_data},headers)).status,200);
+    const {shop}=await fetch(base+'/api/bootstrap',{headers}).then(r=>r.json());
+    assert.equal(shop.managerTelegramId,'71');
+    assert.equal(shop.managerTelegramUsername,'testmanager');
+    const diagnostic=await post(base,'order-notifications/test',{},headers).then(r=>r.json());
+    assert.equal(diagnostic.ok,false);
+    assert.equal(diagnostic.botUsername,'testadminbot');
+    assert.match(diagnostic.error,/\/start/);
+    assert.equal(telegramCalls[1][1].chat_id,'71');
+
+    assert.equal((await post(base,'admin-miniapp/telegram-link',{unlink:true,password:'wrong'},headers)).status,403);
+    assert.equal((await post(base,'admin-miniapp/telegram-link',{unlink:true,password},headers)).status,200);
+    assert.equal((await launch({init_data})).status,403);
+    assert.equal(await fetch(base+'/api/bootstrap',{headers:{Authorization:'Bearer '+auto.session}}).then(r=>r.status),401);
   } finally {
     await new Promise(resolve=>server.close(resolve));
     rmSync(directory,{recursive:true,force:true});

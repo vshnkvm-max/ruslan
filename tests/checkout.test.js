@@ -467,6 +467,29 @@ test('buyer bot only sends saved templates, with one message per checkout and ac
   assert.equal(messages().length, 5);
 });
 
+test('loyalty keeps the checkout award and enforces the configured spending limit', async () => {
+  const settings={mode:'per_item',percent:5,maxSpendPercent:20};
+  assert.equal((await request('/settings/loyalty','PATCH',settings,true)).status,200);
+  const id=product();
+  app.db.prepare('UPDATE products SET cashback_points=32 WHERE id=?').run(id);
+  const payload={...bodyFor(id),init_data:signedUser(9988)};
+  assert.equal((await request('/storefront/orders','POST',{...payload,cashback_due:20})).status,409);
+  assert.equal(stock(id),5);
+  const first=await request('/storefront/orders','POST',{...payload,cashback_due:64});
+  assert.equal(first.status,201);
+  const {id:orderId}=first.data.order;
+  app.db.prepare('UPDATE customers SET balance=100 WHERE telegram_id=?').run(9988);
+  const excess=await request('/storefront/orders','POST',{...bodyFor(id),init_data:signedUser(9988),balance_spend:100});
+  assert.equal(excess.status,400);
+  assert.match(excess.data.error,/20%/);
+  assert.equal(stock(id),3);
+  assert.equal((await request('/settings/loyalty','PATCH',{mode:'percent',percent:10,maxSpendPercent:50},true)).status,200);
+  app.db.prepare('UPDATE products SET cashback_points=0 WHERE id=?').run(id);
+  assert.equal((await request('/orders/'+orderId,'PATCH',{status:'completed'},true)).status,200);
+  assert.equal(app.db.prepare('SELECT balance FROM customers WHERE telegram_id=?').get(9988).balance,164);
+  assert.equal((await request('/settings/loyalty','PATCH',{mode:'percent',percent:5,maxSpendPercent:50},true)).status,200);
+});
+
 test('administrator subscriptions receive only new orders and can retry, expire and sign out', async () => {
   const ecdh = createECDH('prime256v1');
   const keys = {p256dh:ecdh.generateKeys().toString('base64url'),auth:randomBytes(16).toString('base64url')};

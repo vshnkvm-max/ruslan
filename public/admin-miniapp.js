@@ -26,7 +26,8 @@ const state={
 async function api(route,payload,controller=new AbortController()) {
   const currentSession=session;
   const headers={'Content-Type':'application/json'};
-  if(route!=='login'&&currentSession)headers.Authorization='Bearer '+currentSession;
+  const login=route==='login'||route==='telegram-login';
+  if(!login&&currentSession)headers.Authorization='Bearer '+currentSession;
   const timeout=setTimeout(()=>controller.abort(),15000);
   try {
     const response=await fetch('/api/admin-miniapp/'+route,{
@@ -34,7 +35,7 @@ async function api(route,payload,controller=new AbortController()) {
       body:JSON.stringify(payload),signal:controller.signal
     });
     const result=await response.json();
-    if(response.status===401&&route!=='login'&&session===currentSession)showLogin(result.error);
+    if(response.status===401&&!login&&session===currentSession)showLogin(result.error);
     if(!response.ok)throw new Error(result.error||'Не удалось загрузить данные.');
     return result;
   } catch(error) {
@@ -401,4 +402,10 @@ if(session){
   $('#report-header-actions').hidden=false;
   notice('Загрузка панели…');
   void load();
+}else if(telegram?.initData){
+  void api('telegram-login',{init_data:telegram.initData}).then(result=>{
+    rememberSession(result.session);
+    $('#report-header-actions').hidden=false;
+    void load();
+  }).catch(()=>showLogin());
 }else showLogin();

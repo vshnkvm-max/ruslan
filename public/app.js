@@ -1,3 +1,4 @@
+import { loyaltyDefaults, orderCashback } from './checkout-loyalty.js';
 import { paymentDefaults } from './checkout-payment.js';
 import { inventoryReport, periods, reportToday } from './admin-report.js';
 import { statisticsChart } from './admin-report-view.js';
@@ -14,6 +15,8 @@ const formatMeetingDate = value => value ? value.split('-').reverse().join('.') 
 const embeddedAdmin=/^\/admin-miniapp\/?$/.test(location.pathname);
 const embeddedPhone=embeddedAdmin?window.matchMedia('(max-width: 760px)'):null;
 let embeddedSession=embeddedAdmin?readMiniappSession():'';
+let telegramSdkReady;
+const adminTelegram=()=>window.Telegram?.WebApp;
 function setEmbeddedSession(value) {
  saveMiniappSession(value,embeddedSession);
  embeddedSession=value;
@@ -22,10 +25,15 @@ if(embeddedAdmin){
  document.body.classList.add('embedded-admin');
  const telegramScript=document.createElement('script');
  telegramScript.src='https://telegram.org/js/telegram-web-app.js';
- telegramScript.addEventListener('load',()=>{
-  const telegram=window.Telegram?.WebApp;
-  telegram?.ready?.();
-  telegram?.expand?.();
+ telegramSdkReady=new Promise(resolve=>{
+  const timeout=setTimeout(resolve,2000);
+  const settled=()=>{clearTimeout(timeout);resolve();};
+  telegramScript.addEventListener('error',settled,{once:true});
+  telegramScript.addEventListener('load',()=>{
+   adminTelegram()?.ready?.();
+   adminTelegram()?.expand?.();
+   settled();
+  },{once:true});
  });
  document.head.append(telegramScript);
 }
@@ -181,8 +189,8 @@ async function enableOrderPush(userGesture=false) {
 async function api(path,options={}) {
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
  const session=embeddedSession;
- const login=embeddedAdmin&&path==='/auth/login';
- const route=login?'/admin-miniapp/login':path;
+ const login=embeddedAdmin&&['/auth/login','/admin-miniapp/telegram-login'].includes(path);
+ const route=login&&path==='/auth/login'?'/admin-miniapp/login':path;
  try {
   const res=await fetch('/api'+route,{...options,...(embeddedAdmin?{credentials:'omit'}:{}),signal:controller.signal,
    headers:{'Content-Type':'application/json',...(!login&&session?{Authorization:'Bearer '+session}:{}),...(state.user?{'X-CSRF-Token':state.user.csrf}:{}),...options.headers},
@@ -261,7 +269,7 @@ const badge=(status)=>`<span class="badge ${e(status)}"><i></i>${e(statusLabels[
 const empty=(text='Ничего не найдено',detail='Попробуйте изменить запрос или фильтры',action='')=>`<div class="empty">${icon('search')}<h3>${e(text)}</h3><p>${e(detail)}</p>${action}</div>`;
 const button=(action,label,ico='plus',cls='primary',extra='')=>`<button class="button ${cls}" data-action="${action}" ${extra}>${icon(ico)}<span>${label}</span></button>`;
 function renderLogin(error='') {
- $('#app').innerHTML=`<main class="login-layout"><section class="login-form-side"><div class="login-form-wrap"><div class="login-icon">${icon('lock')}</div><h1>Вход в панель</h1><form id="login-form"><label>Логин<input name="username" placeholder="Введите логин" autocomplete="username" required maxlength="80"></label><label>Пароль<div class="password-input"><input name="password" type="password" placeholder="Введите пароль" autocomplete="current-password" required maxlength="1024"><button type="button" class="icon-button" data-action="toggle-password" aria-label="Показать пароль">${icon('eye')}</button></div></label><div class="form-error" role="alert">${e(error)}</div><button type="submit" class="button primary login-submit">Войти в аккаунт ${icon('arrow')}</button></form><p class="login-note">Учётную запись выдаёт владелец магазина.</p></div></section></main>`;
+ $('#app').innerHTML=`<main class="login-layout"><section class="login-form-side"><div class="login-form-wrap"><div class="login-icon">${icon('lock')}</div><h1>Вход в панель</h1><form id="login-form"><label>Логин<input name="username" placeholder="Введите логин" autocomplete="username" required maxlength="80"></label><label>Пароль<div class="password-input"><input name="password" type="password" placeholder="Введите пароль" autocomplete="current-password" required maxlength="1024"><button type="button" class="icon-button" data-action="toggle-password" aria-label="Показать пароль">${icon('eye')}</button></div></label>${embeddedAdmin&&adminTelegram()?.initData?'<label class="telegram-link-choice"><input type="checkbox" name="link_telegram">Привязать этот аккаунт Telegram</label>':''}<div class="form-error" role="alert">${e(error)}</div><button type="submit" class="button primary login-submit">Войти в аккаунт ${icon('arrow')}</button></form>${embeddedAdmin&&adminTelegram()?.initData?`<button type="button" class="button secondary telegram-login-button" data-action="telegram-login">Войти через Telegram</button>`:''}<p class="login-note">Учётную запись выдаёт владелец магазина.</p></div></section></main>`;
 }
 function renderShell(){
  setNavigation(false);
@@ -302,7 +310,8 @@ function renderMain(){
  const route=catalogRoute(location.hash);
  const main=$('#main-content');
  main.dataset.page=state.page;
- main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,{...mobileCatalog,filter:state.filter},catalogHelpers,productActionsButton()):(renderers[state.page]||renderProducts)();
+ main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,{...mobileCatalog,filter:state.filter,sort:state.productSort},catalogHelpers,
+  productActionsButton()+button('product-sort-menu','Сортировка','down','secondary tg-catalog-sort')):(renderers[state.page]||renderProducts)();
  if(state.page==='products')updateProductSelection();
  if(state.page==='customers')updateMobileCustomerSelection();
  if(catalog&&route.table)main.insertAdjacentHTML('afterbegin','<div class="tg-catalog-return"><a class="tg-catalog-back" href="#products">'+icon('back')+'К категориям</a></div>');
@@ -375,13 +384,28 @@ function updateProductSelection(){
   count.textContent=state.selected.size;
  }
 }
+function cashbackLabel(product) {
+ const loyalty=state.data.loyalty||loyaltyDefaults;
+ return money(orderCashback(loyalty,product.price,[{quantity:1,cashback_points:product.cashback_points??0}]));
+}
+const productSortItems=[['manual','По порядку'],['name','По названию'],['price','По цене']];
+function productSortModal(){
+ const products=state.data.products.filter(p=>state.filter==='archived'?!p.active:p.active);
+ openModal('Сортировка товаров','',`<div class="catalog-sort-options">${productSortItems.map(([mode,label])=>
+  `<button type="button" class="button ${state.productSort===mode?'primary':'secondary'}" data-action="product-sort" data-value="${mode}">${label}</button>`).join('')}</div>
+  ${products.length?`<form id="product-sort-form">
+    <label>Товар<select name="product_id">${products.map(p=>`<option value="${p.id}" data-sort-order="${p.sort_order}">${e(p.name)}</option>`).join('')}</select></label>
+    <label>Позиция в каталоге<input name="sort_order" type="number" min="0" max="1000000" step="1" value="${products[0].sort_order}" required></label>
+    ${formActions('Сохранить порядок')}
+  </form>`:''}`);
+}
 function renderProductRow(p) {
  return `<tr data-product-row="${p.id}" class="catalog-table-row">
   <td class="check-cell">${productCheckbox(p)}</td>
   <td class="photo-cell record-photo"><span class="product-art product-image">${artwork(p.image)}</span></td>
   <td class="record-name"><button class="product-cell" data-action="open-product" data-id="${p.id}" aria-haspopup="dialog">
    <span><strong>${e(p.name)}</strong><small>${e(p.category)}${!p.active?' · В архиве':!p.visible?' · Скрыт':''}</small></span></button></td>
-  <td data-label="Сортировка"><input class="sort-input" type="number" min="0" max="1000000" step="1" data-product-order="${p.id}" value="${p.sort_order}" aria-label="Сортировка ${e(p.name)}"></td>
+  <td data-label="Кэшбек">${cashbackLabel(p)}</td>
   <td data-label="Цена"><strong class="price">${money(p.price)}</strong></td>
   <td data-label="Закупочная цена">${money(p.cost)}</td>
   <td data-label="Количество"><div class="stock-value ${p.stock===0?'zero':p.stock<10?'low':''}"><i></i>${p.stock} <span>шт.</span></div></td>
@@ -406,13 +430,11 @@ function renderProducts(){
    <button class="icon-button" data-action="manage-categories" aria-label="Управление категориями">${icon('settings')}</button>
    <button class="category-add icon-button" data-action="add-category" aria-label="Добавить категорию">${icon('plus')}</button>
   </div></div>
-  <div class="toolbar">${search('Поиск по товарам…')}<div class="toolbar-right catalog-toolbar-controls">${productStatusFilter()}${productActionsButton()}</div></div>
+  <div class="toolbar">${search('Поиск по товарам…')}<div class="toolbar-right catalog-toolbar-controls">${productStatusFilter()}${button('product-sort-menu','Сортировка','down','secondary catalog-sort-button')}${productActionsButton()}</div></div>
   <div class="table-scroll"><table class="products-table mobile-records">
    <thead><tr>
     <th class="check-cell" data-mobile-label="Выбрать все"><input type="checkbox" id="select-all" ${pag.rows.length?'':'disabled'} aria-label="Выбрать товары на странице"></th>
-    <th>Фото</th><th><button class="table-sort" data-action="product-sort" data-value="name">Название ${icon('down')}</button></th>
-    <th><button class="table-sort" data-action="product-sort" data-value="manual">Сортировка ${icon('down')}</button></th>
-    <th><button class="table-sort" data-action="product-sort" data-value="price">Цена ${icon('down')}</button></th>
+    <th>Фото</th><th>Название</th><th>Кэшбек</th><th>Цена</th>
     <th>Закупочная цена</th><th>Количество</th><th>Вложения</th><th>Отзывы</th>
    </tr></thead>
    <tbody>${pag.rows.map(renderProductRow).join('')}</tbody></table>
@@ -641,17 +663,79 @@ function renderBotTexts(texts){
   </section>
  </form>`;
 }
+function renderTelegramSettings(shop, notifications) {
+ const canUseTelegram=embeddedAdmin&&adminTelegram()?.initData&&state.data.user.telegram?.linked;
+ return `<section class="panel settings-panel shop-settings-card">
+  <div class="section-heading"><h2>Настройки Telegram</h2></div>
+  <form id="shop-form">
+   <div class="form-grid">
+    <label>Бот для ссылок на товары<input name="botUsername" maxlength="32" value="${e(shop.botUsername||'gas_shop_vape_bot')}" placeholder="Имя бота"></label>
+    <div><label>Telegram ID менеджера<input name="managerTelegramId" inputmode="numeric" value="${e(shop.managerTelegramId)}" aria-describedby="manager-telegram-hint"></label>
+     <p class="field-hint" id="manager-telegram-hint">Для уведомлений откройте чат с админ-ботом и нажмите «Старт».</p>
+    </div>
+    <div><label>Username менеджера<input name="managerTelegramUsername" maxlength="33" value="${e(shop.managerTelegramUsername)}" placeholder="@username" aria-describedby="manager-username-hint"></label>
+     <p class="field-hint" id="manager-username-hint">По этому имени покупатель откроет ваш чат с заготовкой сообщения о заказе.</p>
+    </div>
+   </div>
+   ${settingsSaveButton()}
+  </form>
+  <div class="telegram-notification-settings">
+   ${canUseTelegram?button('telegram-manager-contact','Использовать мой Telegram','users','secondary','type="button"'):''}
+   ${button('test-order-notification','Проверить уведомления','bell','secondary','type="button"')}
+   <p class="field-hint" id="order-notification-feedback" role="status">${e(notifications?.error)}</p>
+  </div>
+ </section>`;
+}
+function renderLoyaltySettings(loyalty){
+ return `<div class="content-form-layout shop-settings-layout">
+  <section class="panel settings-panel shop-settings-card">
+   <div class="section-heading"><h2>Программа лояльности</h2></div>
+   <form id="loyalty-settings-form">
+    <p class="field-hint">1 балл = 1 ₽. Баллы начисляются после выполнения заказа.</p>
+    <fieldset class="shop-loyalty-mode">
+     <legend>Как начисляется кэшбек</legend>
+     <label class="shop-toggle"><input type="radio" name="mode" value="percent" ${loyalty.mode==='percent'?'checked':''}>Процент от стоимости товаров</label>
+     <label class="shop-toggle"><input type="radio" name="mode" value="per_item" ${loyalty.mode==='per_item'?'checked':''}>Баллы за каждый товар</label>
+    </fieldset>
+    <label id="loyalty-percent-row" ${loyalty.mode==='per_item'?'hidden':''}>Кэшбек, %<input type="number" name="percent" min="0" max="100" step="0.01" value="${loyalty.percent}" ${loyalty.mode==='per_item'?'disabled':'required'}></label>
+    <p class="field-hint">Для режима «Баллы за каждый товар» укажите кэшбек в карточке товара.</p>
+    <label>Максимум списания баллов, %<input type="number" name="maxSpendPercent" min="0" max="100" step="1" value="${loyalty.maxSpendPercent}" required></label>
+    ${settingsSaveButton()}
+   </form>
+  </section></div>`;
+}
+function telegramAccountModal(){
+ const telegram=state.data.user.telegram;
+ const action=telegram?.linked?'telegram-unlink-form':'telegram-link-form';
+ const label=telegram?.linked?'Отвязать Telegram':'Привязать Telegram';
+ const linked=telegram?.linked?`<p>Привязан аккаунт ${telegram.username?'@'+e(telegram.username):'Telegram'}.</p>`:'';
+ let content=linked;
+ if(telegram?.linked||embeddedAdmin&&telegram?.enabled&&adminTelegram()?.initData){
+  content+=`<form id="${action}"><label>Текущий пароль<input name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>${formActions(label)}</form>`;
+ }else{
+  content+=`<p>${telegram?.enabled?'Откройте панель из меню админ-бота, чтобы привязать этот Telegram.':'Сначала подключите токен админ-бота в ORDER_BOT_TOKEN.'}</p>`;
+ }
+ openModal(label,state.user.username,content);
+}
+async function signInWithTelegram(){
+ const initData=adminTelegram()?.initData;
+ if(!embeddedAdmin||!initData)throw new Error('Откройте панель через админ-бота.');
+ state.user=await api('/admin-miniapp/telegram-login',{method:'POST',body:{init_data:initData}});
+ await refresh();
+}
 function renderContent(){
  const d=state.data,s=d.shop;
- const tabs=[['info','Информация о магазине'],['banners','Баннеры'],['texts','Тексты']];
+ const tabs=[['info','Информация о магазине'],['banners','Баннеры'],['texts','Тексты'],['loyalty','Лояльность']];
  const tabBar=`<div class="content-tabs">${tabs.map(([key,label])=>`<button data-action="content-tab" data-value="${key}"
   class="${state.contentTab===key?'active':''}">${label}${key==='banners'?` <span>${d.banners.length}</span>`:''}</button>`).join('')}</div>`;
  let content;
  if(state.contentTab==='info'){
-  content=`<div class="content-form-layout shop-settings-layout"><section class="panel settings-panel"><div class="section-heading"><h2>Настройки Telegram</h2></div><form id="shop-form"><div class="form-grid"><label>Бот для ссылок на товары<input name="botUsername" maxlength="32" value="${e(s.botUsername||'gas_shop_vape_bot')}" placeholder="gas_shop_vape_bot"></label><div><label>Telegram ID менеджера<input name="managerTelegramId" inputmode="numeric" value="${e(s.managerTelegramId)}" aria-describedby="manager-telegram-hint"></label><p class="field-hint" id="manager-telegram-hint">Уведомления о заказах приходят менеджеру в личный чат с админ-ботом. Менеджеру нужно нажать «Старт» в этом чате.</p></div></div><div class="form-error" role="alert"></div><button type="submit" class="button primary">${icon('check')}Сохранить изменения</button></form></section>
+  content=`<div class="content-form-layout shop-settings-layout">
+   ${renderTelegramSettings(s,d.orderNotifications)}
    ${renderPaymentSettings(d.payment||paymentDefaults)}
   </div>`;
  }else if(state.contentTab==='texts')content=renderBotTexts(d.texts||{});
+ else if(state.contentTab==='loyalty')content=renderLoyaltySettings(d.loyalty||loyaltyDefaults);
  else content=`<div class="banner-toolbar"><span class="muted">Баннеры на главной странице магазина</span>${button('add-banner','Добавить баннер')}</div><div class="banner-grid">${d.banners.length?d.banners.map(b=>`<article class="panel banner-card"><div class="banner-visual ${b.image?'has-image':''}" style="--banner-color:${e(b.color)}">${b.image?`<img class="banner-cover" ${adminMediaSource(b.image)} alt="${e(b.title)}">`:''}<span class="banner-brand">${e(s.name)}</span><h2>${e(b.title)}</h2><p>${e(b.subtitle)}</p><span class="banner-circle"></span><span class="banner-arrow">${icon('arrow')}</span></div><div class="banner-card-bottom"><span class="badge ${b.active?'published':'hidden'}"><i></i>${b.active?'Активен':'Скрыт'}</span><div><button class="icon-button" data-action="edit-banner" data-id="${b.id}" aria-label="Редактировать баннер">${icon('edit')}</button><button class="icon-button danger" data-action="delete-banner" data-id="${b.id}" aria-label="Удалить баннер">${icon('trash')}</button></div></div></article>`).join(''):`<div class="panel banner-empty">${empty('Баннеров пока нет','Создайте первый баннер для главной страницы магазина.',button('add-banner','Добавить первый баннер'))}</div>`}</div>`;
  return pageHeading('Редактирование')+tabBar+content;
 }
@@ -723,11 +807,11 @@ function productModal(id){
  <label>Отображение фото<select name="image_fit" aria-label="Отображение фото"><option value="auto" ${(p.image_fit||'auto')==='auto'?'selected':''}>Автоматически</option><option value="contain" ${p.image_fit==='contain'?'selected':''}>Товар целиком</option><option value="cover" ${p.image_fit==='cover'?'selected':''}>Заполнить рамку</option></select><small>Автоматический режим сохраняет целиком узкие товары. «Заполнить рамку» увеличивает фото с обрезкой краёв.</small></label>
  <label>Название<input name="name" value="${e(p.name)}" required maxlength="200"></label>
  <label>Категория<input name="category" aria-label="Категория" value="${e(p.category)}" list="categories" maxlength="80" placeholder="Без категории"><datalist id="categories">${(state.data.categories||[]).map(c=>`<option value="${e(c)}">`).join('')}</datalist></label>
- <div class="form-grid three"><label>Цена, ₽<input name="price" type="number" min="0" max="100000000" step="1" required value="${p.price}"></label><label>Закупка, ₽<input name="cost" type="number" min="0" max="100000000" step="1" required value="${p.cost}"></label><label>Сортировка<input name="sort_order" type="number" min="0" max="1000000" step="1" required value="${p.sort_order}"></label></div>
+ <div class="form-grid three"><label>Цена, ₽<input name="price" type="number" min="0" max="100000000" step="1" required value="${p.price}"></label><label>Закупка, ₽<input name="cost" type="number" min="0" max="100000000" step="1" required value="${p.cost}"></label><label>Кэшбек, баллы<input name="cashback_points" type="number" min="0" max="1000000" step="1" required value="${p.cashback_points??0}"></label></div>
  <div><label for="product-card-badge">Плашка на карточке</label>
- <select id="product-card-badge" name="card_badge">
-  ${(state.data.productCardBadges||['']).map(badge=>`<option value="${e(badge)}" ${(p.card_badge||'')===badge?'selected':''}>${e(badge||'Без плашки')}</option>`).join('')}
- </select></div>
+ <input id="product-card-badge" name="card_badge" maxlength="32" value="${e(p.card_badge)}" placeholder="Например, Требует сборки" aria-describedby="product-card-badge-hint">
+ <p id="product-card-badge-hint" class="field-hint">Пустое поле скрывает плашку.</p></div>
+
  <label for="product-flavors">Вкусы</label><textarea id="product-flavors" name="flavors" rows="4" maxlength="4050" aria-describedby="product-flavors-hint">${e((p.flavors||[]).join('\n'))}</textarea>
  <p id="product-flavors-hint" class="field-hint">Один вкус в строке. Количество и наценку по вкусам можно указать в закупке.</p>
  <p class="field-hint">Остатки поступают через документы закупки.</p>
@@ -1223,7 +1307,8 @@ document.addEventListener('click',async event=>{
   else if(action==='customer-filters')customerFiltersModal();
   else if(action==='reset-customer-filters'){state.customerMinSpent=0;state.customerMinOrders=0;state.filter='all';state.query='';state.pageNumber=1;closeModal();renderMain();}
   else if(action==='product-category'){state.category=value;state.pageNumber=1;renderMain();}
-  else if(action==='product-sort'){state.productSort=value;renderMain();}
+  else if(action==='product-sort-menu')productSortModal();
+  else if(action==='product-sort'){state.productSort=value;state.pageNumber=1;closeModal();renderMain();}
   else if(action==='add-category')openModal('Добавить категорию','',`<form id="category-form"><label>Название категории<input name="name" required maxlength="80"></label>${formActions('Добавить категорию')}</form>`);
   else if(action==='add-banner'||action==='edit-banner')bannerModal(id);
   else if(action==='order-detail')orderModal(id);
@@ -1290,7 +1375,38 @@ document.addEventListener('click',async event=>{
   else if(action==='export')exportData();
   else if(action==='copy'){await navigator.clipboard.writeText(value);toast('Скопировано');}
   else if(action==='notifications'){if(state.page==='orders'){state.filter='new';state.query='';state.pageNumber=1;renderMain();void syncOrderAlerts();}else{requestedFilter='new';location.hash='orders';}}
-  else if(action==='account')openModal('Ваш аккаунт',state.user.username,`<div class="account-options"><button class="danger" data-action="logout">${icon('logout')}Выйти из аккаунта${icon('chevron')}</button></div>`);
+  else if(action==='account')openModal('Ваш аккаунт',state.user.username,`<div class="account-options">
+   <button type="button" data-action="telegram-account">${icon('link')}${state.data.user.telegram?.linked?'Привязка Telegram':'Привязать Telegram'}${icon('chevron')}</button>
+   <button class="danger" data-action="logout">${icon('logout')}Выйти из аккаунта${icon('chevron')}</button></div>`);
+  else if(action==='telegram-account')telegramAccountModal();
+  else if(action==='telegram-login'){
+   el.disabled=true;
+   try{await signInWithTelegram();}
+   catch(error){renderLogin(error.message);}
+  }
+  else if(action==='telegram-manager-contact'){
+   el.disabled=true;
+   const telegram=adminTelegram();
+   try{telegram?.requestWriteAccess?.(()=>{});}catch { /* The manager can start the bot from its chat. */ }
+   await api('/admin-miniapp/manager-contact',{method:'POST',body:{init_data:adminTelegram()?.initData}});
+   await refresh();toast('Telegram менеджера сохранён');
+  }
+  else if(action==='test-order-notification'){
+   el.disabled=true;
+   try{
+    const result=await api('/order-notifications/test',{method:'POST',body:{}});
+    const feedback=$('#order-notification-feedback');
+    if(feedback){
+     feedback.textContent=result.ok?'Проверочное сообщение отправлено.':result.error;
+     if(result.botUsername){
+      const link=document.createElement('a');
+      link.href='https://t.me/'+result.botUsername;link.target='_blank';link.rel='noopener noreferrer';
+      link.textContent='@'+result.botUsername;
+      feedback.append(' ',link);
+     }
+    }
+   }finally{el.disabled=false;}
+  }
   else if(action==='logout'){await api('/auth/logout',{method:'POST',body:{}});if(embeddedAdmin)setEmbeddedSession('');closeModal();state.user=null;state.data=null;renderLogin();}
   else if(action==='toggle-customer'){el.disabled=true;const c=state.data.customers.find(c=>c.id===id);await mutate(`/customers/${id}`,{banned:!c.banned},'PATCH',c.banned?'Клиент разблокирован':'Клиент заблокирован');closeModal();}
   else if(action==='review-publish'||action==='review-hide'){el.disabled=true;await mutate(`/reviews/${id}`,{status:action==='review-publish'?'published':'hidden'});}
@@ -1320,7 +1436,7 @@ document.addEventListener('input',event=>{
  if(event.target.id==='table-search'){const position=event.target.selectionStart;state.query=event.target.value;state.pageNumber=1;renderMain();const input=$('#table-search');input.focus();try{input.setSelectionRange(position,position);}catch{}}
  if(event.target.id==='tg-catalog-search'){
   mobileCatalog.search=event.target.value;
-  $('#tg-catalog-results').innerHTML=renderCatalogResults(state.data,catalogRoute(location.hash),{...mobileCatalog,filter:state.filter},catalogHelpers);
+  $('#tg-catalog-results').innerHTML=renderCatalogResults(state.data,catalogRoute(location.hash),{...mobileCatalog,filter:state.filter,sort:state.productSort},catalogHelpers);
   updateProductSelection();
  }
 });
@@ -1366,7 +1482,13 @@ document.addEventListener('change',async event=>{
   catch(err){error.textContent=err.message;el.value='';}
   finally {submit.disabled=false;}
  }
- if(el.dataset.productOrder){el.disabled=true;try{const n=Number(el.value);if(!Number.isSafeInteger(n)||n<0||n>1000000)throw new Error('Сортировка: целое число от 0 до 1000000.');await mutate(`/products/${el.dataset.productOrder}`,{sort_order:n});}catch(err){toast(err.message,true);renderMain();}finally{el.disabled=false;}}
+ if(el.form?.id==='loyalty-settings-form'&&el.name==='mode'){
+  const disabled=el.value==='per_item';
+  $('#loyalty-percent-row').hidden=disabled;
+  el.form.elements.percent.disabled=disabled;
+  el.form.elements.percent.required=!disabled;
+ }
+ if(el.form?.id==='product-sort-form'&&el.name==='product_id')el.form.elements.sort_order.value=el.selectedOptions[0].dataset.sortOrder;
  if(el.id==='product-status-filter'){
   const wasFocused=document.activeElement===el;
   setProductStatus(el.value);
@@ -1399,13 +1521,29 @@ const $$=(selector,root=document)=>[...root.querySelectorAll(selector)];
 document.addEventListener('submit',async event=>{
  event.preventDefault();const form=event.target;const fd=new FormData(form);const b=Object.fromEntries(fd);const submit=$('[type=submit]',form);if(!submit||submit.disabled)return;submit.disabled=true;const submitHTML=submit.innerHTML;submit.textContent='Сохранение…';form.setAttribute('aria-busy','true');const errorNode=$('.form-error',form);if(errorNode)errorNode.textContent='';
  try {
-  if(form.id==='login-form'){state.user=await api('/auth/login',{method:'POST',body:b});await refresh();}
+  if(form.id==='login-form'){
+   if(embeddedAdmin&&fd.has('link_telegram')){b.link_telegram=true;b.init_data=adminTelegram()?.initData;}
+   state.user=await api('/auth/login',{method:'POST',body:b});await refresh();
+  }
+  else if(['telegram-link-form','telegram-unlink-form'].includes(form.id)){
+   const unlink=form.id==='telegram-unlink-form';
+   await mutate('/admin-miniapp/telegram-link',{password:b.password,unlink,init_data:adminTelegram()?.initData},'POST',unlink?'Вход через Telegram отключён':'Telegram привязан');
+   closeModal();
+  }
+  else if(form.id==='loyalty-settings-form'){
+   await mutate('/settings/loyalty',{mode:b.mode,percent:b.percent===undefined?(state.data.loyalty||loyaltyDefaults).percent:Number(b.percent),maxSpendPercent:Number(b.maxSpendPercent)});
+  }
   else if(form.id==='operation-delete-form'){const kind=form.dataset.kind;const route=stockDocuments[kind]?.route??(kind==='order'?'orders':'transactions');await api(`/${route}/${form.dataset.id}`,{method:'DELETE'});await refresh();closeModal();toast('Операция удалена');}
-  else if(form.id==='product-form'){for(const key of ['price','cost','stock','sort_order'])if(key in b)b[key]=Number(b[key]);b.images=JSON.parse(b.images);b.flavors=b.flavors.split(/\r?\n/).map(name=>name.trim()).filter(Boolean);b.active=fd.has('active');const id=form.dataset.id;if(id)b.visible=fd.has('visible');await mutate(id?`/products/${id}`:'/products',b,id?'PATCH':'POST',id?'Товар обновлён':'Товар добавлен');dismissModal();}
+  else if(form.id==='product-form'){for(const key of ['price','cost','stock','cashback_points'])if(key in b)b[key]=Number(b[key]);b.images=JSON.parse(b.images);b.flavors=b.flavors.split(/\r?\n/).map(name=>name.trim()).filter(Boolean);b.active=fd.has('active');const id=form.dataset.id;if(id)b.visible=fd.has('visible');await mutate(id?`/products/${id}`:'/products',b,id?'PATCH':'POST',id?'Товар обновлён':'Товар добавлен');dismissModal();}
   else if(form.id==='delete-category-form'){await api('/categories',{method:'DELETE',body:b});state.category='all';state.selected.clear();await refresh();closeModal();toast('Категория удалена');}
   else if(form.id==='category-order-form'){await mutate('/categories/order',{names:form._categories},'PATCH','Порядок категорий сохранён');closeModal();}
   else if(form.id==='category-form'){await mutate('/categories',b,'POST','Категория добавлена');closeModal();}
   else if(form.id==='customer-balance-form')await saveCustomerBalance(form,b);
+  else if(form.id==='product-sort-form'){
+   state.productSort='manual';
+   await mutate('/products/'+Number(b.product_id),{sort_order:Number(b.sort_order)});
+   closeModal();
+  }
   else if(form.id==='customer-form'){const id=form.dataset.id;await mutate(id?`/customers/${id}`:'/customers',b,id?'PATCH':'POST',id?'Клиент обновлён':'Клиент добавлен');closeModal();}
   else if(form.id==='customer-filters-form'){state.customerMinSpent=Number(b.minSpent);state.customerMinOrders=Number(b.minOrders);if(b.status)state.filter=b.status;state.pageNumber=1;closeModal();renderMain();}
   else if(form.id==='delete-records-form'){
@@ -1498,7 +1636,18 @@ document.addEventListener('keydown',event=>{
 async function init(){
  state.page=pageFromHash()||'products';if(!nav.some(n=>n[0]===state.page))state.page='products';
  try{state.data=await api('/bootstrap');state.user=state.data.user;renderShell();}
- catch(error){if(error.status===401)renderLogin();else $('#app').innerHTML=`<div class="initial-loading"><h2>Не удалось загрузить магазин</h2><p>${e(error.message)}</p><button class="button primary" data-action="reload">Повторить</button></div>`;}
+ catch(error){
+  if(error.status===401){
+   if(embeddedAdmin){
+    if(!adminTelegram()?.initData)await telegramSdkReady;
+    if(adminTelegram()?.initData){
+     try{await signInWithTelegram();return;}
+     catch(telegramError){if(![403,503].includes(telegramError.status)){renderLogin(telegramError.message);return;}}
+    }
+   }
+   renderLogin();
+  }else $('#app').innerHTML=`<div class="initial-loading"><h2>Не удалось загрузить магазин</h2><p>${e(error.message)}</p><button class="button primary" data-action="reload">Повторить</button></div>`;
+ }
 }
 document.addEventListener('click',event=>{if(event.target.closest('[data-action=reload]'))init();});
 document.addEventListener('visibilitychange',()=>void syncOrderAlerts());

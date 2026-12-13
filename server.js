@@ -10,7 +10,7 @@ import { sendJson } from './lib/http-response.js';
 import { createInventoryDocuments } from './lib/inventory-documents.js';
 import { flavorKey, flavorName, readProductFlavors, serializeProductFlavors, validateFlavorPrice, writeProductFlavors } from './lib/product-flavors.js';
 import { recordProductView } from './lib/product-views.js';
-import { createStorefrontOrders, orderBalanceSpendStep, orderCashbackPercent, orderMetroDeliveryFee, orderMetroLines } from './lib/storefront-orders.js';
+import { createStorefrontOrders, orderBalanceSpendStep, orderMetroDeliveryFee, orderMetroLines } from './lib/storefront-orders.js';
 import { createStorefrontReferrals } from './lib/storefront-referrals.js';
 import { createOrderNotifier } from './lib/order-notifications.js';
 import { createOrderPush } from './lib/order-push.js';
@@ -48,7 +48,7 @@ const safeLink = v => {
   return v;
 };
 const imageKeys = legacyImages;
-const productCardBadges = ['', 'Хрупкое', 'Требует сборки', 'Беречь от влаги'];
+const telegramUsernamePattern = /^[A-Za-z0-9_]{1,32}$/;
 
 function imageValue(value, allowLegacy=false) {
  if(value===''||(allowLegacy&&imageKeys.includes(value)))return value;
@@ -75,7 +75,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     canPoll:()=>botToken.split(':')[0]!==orderBotToken.split(':')[0] || !notifier.registrationEnabled
   });
   const storefrontOrders=createStorefrontOrders(db,{botToken,fail,referrals,enqueuePush:orderPush.enqueue,
-    enqueueBuyer:storefrontBot.enqueueOrder,getPayment:()=>getSettings('payment')});
+    enqueueBuyer:storefrontBot.enqueueOrder,getPayment:()=>getSettings('payment'),getLoyalty:()=>getSettings('loyalty')});
   const customerHistory=createCustomerHistory(db,{botToken:profileToken,fail,orders:botToken?storefrontOrders:null});
   const customerBalances=createCustomerBalances(db,{fail,num,str});
   const reviewMedia=createReviewMedia(db,{directory:resolve(dirname(dbPath),'review-media'),botToken:profileToken,fail});
@@ -93,7 +93,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     const p=validateProduct(b),sort=num(b.sort_order??100,'Сортировка',1000000),fit=choice(b.image_fit??'auto',['auto','contain','cover']);
     db.exec('BEGIN IMMEDIATE');
     try {
-      const r=db.prepare('INSERT INTO products (name,sku,category,price,cost,stock,active,image,description,short_description,card_badge,sort_order,create_key,image_fit,flavors) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...p,sort,key,fit,flavors);
+      const r=db.prepare('INSERT INTO products (name,sku,category,price,cost,stock,active,image,description,short_description,card_badge,cashback_points,sort_order,create_key,image_fit,flavors) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...p,sort,key,fit,flavors);
       const id=Number(r.lastInsertRowid);
       productImages.replace(id,b);
       db.exec('COMMIT');return {id};
@@ -123,6 +123,51 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     return bearer?findSession(miniappSessionKey(bearer)):null;
   };
   const getAdminSession=req=>req.headers.authorization===undefined?getSession(req):getMiniappSession(req);
+  const adminBotId = orderBotToken.split(':')[0];
+  const telegramLink = adminId => db.prepare('SELECT bot_id,telegram_id,username FROM admin_telegram_links WHERE admin_id=?').get(adminId);
+  const adminTelegramStatus = adminId => {
+    const link = telegramLink(adminId);
+    return { enabled: Boolean(adminBotId), linked: Boolean(link && link.bot_id === adminBotId), username: link?.bot_id === adminBotId ? link.username : '' };
+  };
+  function telegramAdminUser(initData) {
+    if(!orderBotToken)fail(503,'Вход через Telegram требует подключения админ-бота (ORDER_BOT_TOKEN).');
+    const user=verifiedTelegramUser(initData,orderBotToken,600);
+    if(!user)fail(403,'Откройте админку из меню админ-бота заново.');
+    return user;
+  }
+  function bindTelegramAdmin(adminId,user,keepSession='') {
+    const previous=telegramLink(adminId);
+    const existing=db.prepare('SELECT admin_id FROM admin_telegram_links WHERE bot_id=? AND telegram_id=?').get(adminBotId,user.id);
+    if(existing && existing.admin_id!==adminId)fail(409,'Этот Telegram уже привязан к другому администратору.');
+    db.prepare(`INSERT INTO admin_telegram_links(admin_id,bot_id,telegram_id,username) VALUES (?,?,?,?)
+      ON CONFLICT(admin_id) DO UPDATE SET bot_id=excluded.bot_id,telegram_id=excluded.telegram_id,username=excluded.username`)
+      .run(adminId,adminBotId,user.id,user.username);
+    if(previous&&(previous.bot_id!==adminBotId||previous.telegram_id!==user.id)){
+      db.prepare('DELETE FROM sessions WHERE admin_id=? AND token<>?').run(adminId,keepSession);
+    }
+  }
+  function createAdminSession(req,res,admin,miniapp) {
+    const now=Date.now(),sessionToken=token(),csrf=token();
+    const key=miniapp?miniappSessionKey(sessionToken):digest(sessionToken);
+    db.prepare('DELETE FROM sessions WHERE expires<?').run(now);
+    db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(key,admin.id,csrf,now+(miniapp?miniappSessionDuration:sessionDuration));
+    const details={username:admin.username,csrf};
+    if(miniapp)return sendJson(req,res,200,{...details,session:sessionToken});
+    return sendJson(req,res,200,details,{'Set-Cookie':`session=${sessionToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secureCookie?'; Secure':''}`});
+  }
+  async function checkAdminPassword(req,admin,password,status=401) {
+    const key=req.socket.remoteAddress,now=Date.now();
+    for(const [ip,entry] of attempts)if(now-entry.started>900000)attempts.delete(ip);
+    const attempt=attempts.get(key)||{count:0,started:now};
+    if(attempt.count>=10)fail(429,'Слишком много попыток. Повторите через 15 минут.');
+    const valid=await passwordWork(()=>{
+      attempt.count++;attempts.set(key,attempt);
+      return verifyPasswordAsync(password,admin?.password||dummyPassword);
+    });
+    if(!admin||!valid)fail(status,'Неверный логин или пароль.');
+    if(db.prepare('SELECT password FROM admins WHERE id=?').get(admin.id)?.password!==admin.password)fail(401,'Пароль изменён. Войдите заново.');
+    attempts.delete(key);
+  }
   const saveSettings=(key,value)=> db.prepare('UPDATE settings SET value=? WHERE key=?').run(JSON.stringify(value),key);
   const publicRatings=`(SELECT AVG(rating) FROM reviews WHERE product_id=p.id AND status='published') AS rating,
     (SELECT COUNT(*) FROM reviews WHERE product_id=p.id AND status='published') AS review_count`;
@@ -132,7 +177,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   const serializeBanner=row=>({...row,image:bannerPath(row)});
   const categories=()=>[...new Set([...getSettings('categories'),...db.prepare("SELECT DISTINCT category FROM products WHERE deleted=0 AND category!=''").all().map(p=>p.category)])].filter(Boolean);
   const bootstrap=()=>({
-    products:products(),productCardBadges,...loadOrderHistory(db),orderDelivery:db.prepare('SELECT order_id,delivered_at,last_error FROM order_notifications').all(),categories:categories(),
+    products:products(),...loadOrderHistory(db),orderDelivery:db.prepare('SELECT order_id,delivered_at,last_error FROM order_notifications').all(),categories:categories(),
     orderNotifications:{error:notifier.error,configured:notifier.configured,registrationEnabled:notifier.registrationEnabled,recipientCount:notifier.recipientCount,pending:db.prepare('SELECT COUNT(*) AS count FROM order_notifications WHERE delivered_at IS NULL').get().count},
     reviews:reviewMedia.serialize(db.prepare('SELECT r.*,c.name AS customer_name,p.name AS product_name FROM reviews r JOIN customers c ON c.id=r.customer_id JOIN products p ON p.id=r.product_id ORDER BY r.created_at DESC').all()),
     sales:db.prepare('SELECT * FROM sales WHERE deleted=0 ORDER BY id DESC').all().map(row=>({...row,items:JSON.parse(row.items)})),
@@ -140,7 +185,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     writeoffs:db.prepare('SELECT id,reason,posted,total,comment,items,created_at FROM writeoffs WHERE deleted=0 ORDER BY id DESC').all()
       .map(row=>({...row,items:JSON.parse(row.items)})),
     referrals:referrals.adminList(),
-    banners:db.prepare('SELECT * FROM banners ORDER BY id').all().map(serializeBanner),shop:getSettings('shop'),payment:getSettings('payment'),texts:getSettings('texts'),referral:getSettings('referral')
+    banners:db.prepare('SELECT * FROM banners ORDER BY id').all().map(serializeBanner),shop:getSettings('shop'),payment:getSettings('payment'),loyalty:getSettings('loyalty'),texts:getSettings('texts'),referral:getSettings('referral')
   });
   async function body(req,maxSize=/^\/api\/(?:products|banners|images)(?:\/\d+)?$/.test(req.url?.split('?')[0])?750000:65536) {
     if(!req.headers['content-type']?.startsWith('application/json')) fail(415,'Ожидается JSON.');
@@ -217,12 +262,13 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           return json(res,200,handle(payload));
         }
         if(path==='/api/storefront'&&method==='GET') {
-          const shop=getSettings('shop'), payment=getSettings('payment');
+          const shop=getSettings('shop'), payment=getSettings('payment'), loyalty=getSettings('loyalty');
           delete shop.managerTelegramId;
-          const catalog=productImages.serializeAll(db.prepare(`SELECT p.id,p.name,p.sku,p.category,p.price,p.stock,p.image,p.description,p.short_description,p.card_badge,p.image_fit,p.flavors,p.flavor_details,${publicRatings}
+          delete shop.managerTelegramUsername;
+          const catalog=productImages.serializeAll(db.prepare(`SELECT p.id,p.name,p.sku,p.category,p.price,p.stock,p.image,p.description,p.short_description,p.card_badge,p.cashback_points,p.image_fit,p.flavors,p.flavor_details,${publicRatings}
             FROM products p WHERE p.active=1 AND p.visible=1 AND p.stock>0 AND p.deleted=0 ORDER BY p.sort_order,p.id DESC`).all(),true)
             .map(product=>serializeProductFlavors(product,{storefront:true})).filter(Boolean);
-          return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:orderCashbackPercent,metro_delivery_fee:orderMetroDeliveryFee,payment,transfer_fee_per_item:payment.mode==='per_item'?payment.value:0,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog,banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
+          return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:loyalty.percent,loyalty,metro_delivery_fee:orderMetroDeliveryFee,payment,transfer_fee_per_item:payment.mode==='per_item'?payment.value:0,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog,banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
         }
         if(path==='/api/storefront/referrals'&&method==='POST')return json(res,200,referrals.view(await body(req)));
         if(path==='/api/storefront/reviews'&&method==='GET'){
@@ -267,9 +313,16 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
         }
         if(path==='/api/storefront/orders'&&method==='POST') {
           const b=await body(req);
-          const {managerTelegramId}=getSettings('shop');
+          const {managerTelegramId,managerTelegramUsername}=getSettings('shop');
           const result=storefrontOrders.create(b);
-          if(managerTelegramId&&result.order.status!=='cancelled')result.order.manager_telegram_id=managerTelegramId;
+          if(result.order.status!=='cancelled'){
+            if(managerTelegramId)result.order.manager_telegram_id=managerTelegramId;
+            const linked=managerTelegramId && adminBotId
+              ? db.prepare('SELECT username FROM admin_telegram_links WHERE bot_id=? AND telegram_id=?').get(adminBotId,Number(managerTelegramId))
+              : null;
+            const username=managerTelegramUsername||linked?.username;
+            if(telegramUsernamePattern.test(username||''))result.order.manager_telegram_username=username;
+          }
           return json(res,result.repeated?200:201,{order:result.order});
         }
         const productView=path.match(/^\/api\/storefront\/products\/(\d+)\/view$/);
@@ -279,35 +332,51 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           if(!view)fail(404,'Товар не найден.');
           return json(res,200,{ok:true,counted:view.counted},view.headers);
         }
+        if(path==='/api/admin-miniapp/telegram-login'&&method==='POST'){
+          const {init_data}=await body(req,24000);
+          const user=telegramAdminUser(init_data);
+          const admin=db.prepare(`SELECT a.id,a.username FROM admin_telegram_links l JOIN admins a ON a.id=l.admin_id
+            WHERE l.bot_id=? AND l.telegram_id=?`).get(adminBotId,user.id);
+          if(!admin)fail(403,'Сначала войдите с паролем и привяжите этот Telegram.');
+          db.prepare('UPDATE admin_telegram_links SET username=? WHERE admin_id=?').run(user.username,admin.id);
+          return createAdminSession(req,res,admin,true);
+        }
         const miniappLogin=path==='/api/admin-miniapp/login';
         if((path==='/api/auth/login'||miniappLogin)&&method==='POST') {
-          const key=req.socket.remoteAddress; const now=Date.now();
-          for(const [ip,entry] of attempts) if(now-entry.started>900000) attempts.delete(ip);
-          if((attempts.get(key)?.count||0)>=10)fail(429,'Слишком много попыток. Повторите через 15 минут.');
-          const b=await body(req); const username=str(b.username,'Логин',80); const password=passwordValue(b.password);
-          const attempt=attempts.get(key)||{count:0,started:Date.now()};
-          if(attempt.count>=10)fail(429,'Слишком много попыток. Повторите через 15 минут.');
+          const b=await body(req);
+          const username=str(b.username,'Логин',80),password=passwordValue(b.password);
           const admin=db.prepare('SELECT * FROM admins WHERE username=?').get(username);
-          const valid=await passwordWork(async()=>{
-            // Reserve this attempt before yielding so concurrent requests share the limit.
-            attempt.count++;attempts.set(key,attempt);
-            return verifyPasswordAsync(password,admin?.password||dummyPassword);
-          });
-          if(!admin||!valid)fail(401,'Неверный логин или пароль.');
-          if(db.prepare('SELECT password FROM admins WHERE id=?').get(admin.id)?.password!==admin.password)fail(401,'Пароль изменён. Войдите заново.');
-          attempts.delete(key);
-          db.prepare('DELETE FROM sessions WHERE expires<?').run(now);
-          const sessionToken=token(),csrf=token();
-          if(miniappLogin){
-            db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(miniappSessionKey(sessionToken),admin.id,csrf,now+miniappSessionDuration);
-            return json(res,200,{session:sessionToken,username:admin.username,csrf});
-          }
-          db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(digest(sessionToken),admin.id,csrf,now+sessionDuration);
-          return json(res,200,{username:admin.username,csrf},{'Set-Cookie':`session=${sessionToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secureCookie?'; Secure':''}`});
+          await checkAdminPassword(req,admin,password);
+          if(miniappLogin&&b.link_telegram===true)bindTelegramAdmin(admin.id,telegramAdminUser(b.init_data));
+          return createAdminSession(req,res,admin,miniappLogin);
         }
         const session=getAdminSession(req);
         if(!session) fail(401,'Войдите в аккаунт администратора.');
         if(method!=='GET'&&req.headers['x-csrf-token']!==session.csrf) fail(403,'Сессия запроса недействительна. Обновите страницу.');
+        if(path==='/api/admin-miniapp/telegram-link'&&method==='POST'){
+          const b=await body(req,24000);
+          const user=b.unlink===true?null:telegramAdminUser(b.init_data);
+          const admin=db.prepare('SELECT * FROM admins WHERE id=?').get(session.admin_id);
+          await checkAdminPassword(req,admin,passwordValue(b.password),403);
+          if(!findSession(session.token))fail(401,'Войдите в аккаунт администратора.');
+          if(user)bindTelegramAdmin(admin.id,user,session.token);
+          else {
+            db.prepare('DELETE FROM admin_telegram_links WHERE admin_id=?').run(admin.id);
+            db.prepare('DELETE FROM sessions WHERE admin_id=? AND token<>?').run(admin.id,session.token);
+          }
+          return json(res,200,adminTelegramStatus(admin.id));
+        }
+        if(path==='/api/admin-miniapp/manager-contact'&&method==='POST'){
+          const {init_data}=await body(req,24000);
+          const user=telegramAdminUser(init_data);
+          const link=telegramLink(session.admin_id);
+          if(link?.bot_id!==adminBotId||link.telegram_id!==user.id)fail(403,'Сначала привяжите этот Telegram в меню аккаунта.');
+          saveSettings('shop',{...getSettings('shop'),managerTelegramId:String(user.id),managerTelegramUsername:user.username});
+          return json(res,200,{ok:true});
+        }
+        if(path==='/api/order-notifications/test'&&method==='POST'){
+          return json(res,200,await notifier.testDelivery());
+        }
         if(path==='/api/auth/me'&&method==='GET') return json(res,200,{username:session.username,csrf:session.csrf});
         const pushCookie = (id, age) => `order_push_device=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${secureCookie?'; Secure':''}`;
         if(path==='/api/auth/logout'&&method==='POST') {
@@ -332,7 +401,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           const ids=db.prepare("SELECT id FROM orders WHERE status='new' AND deleted=0 ORDER BY id DESC").all().map(row=>row.id);
           return json(res,200,{ids});
         }
-        if(path==='/api/bootstrap'&&method==='GET') return json(res,200,{...bootstrap(),cashback_percent:orderCashbackPercent,user:{username:session.username,csrf:session.csrf}});
+        if(path==='/api/bootstrap'&&method==='GET') return json(res,200,{...bootstrap(),cashback_percent:getSettings('loyalty').percent,user:{username:session.username,csrf:session.csrf,telegram:adminTelegramStatus(session.admin_id)}});
         if(path==='/api/images'&&method==='POST') return json(res,201,{image:productImages.upload((await body(req)).image)});
         const customerBalance=path.match(/^\/api\/customers\/(\d+)\/balance$/);
         if(customerBalance){
@@ -384,7 +453,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
             if(Object.keys(b).length===1&&'active' in b){db.prepare('UPDATE products SET active=? WHERE id=?').run(bool(b.active),id);return json(res,200,{ok:true});}
             const saved=db.prepare('SELECT * FROM products WHERE id=?').get(id);
             if(b.stock!==undefined&&b.stock!==saved.stock)fail(400,'Остатки изменяются через документы закупки.');
-            b.sku??=saved.sku;b.short_description??=saved.short_description;b.card_badge??=saved.card_badge;b.stock??=saved.stock;
+            b.sku??=saved.sku;b.short_description??=saved.short_description;b.card_badge??=saved.card_badge;b.cashback_points??=saved.cashback_points;b.stock??=saved.stock;
             const p=validateProduct(b),sort=num(b.sort_order??saved.sort_order,'Сортировка',1000000),fit=choice(b.image_fit??saved.image_fit,['auto','contain','cover']);
             db.exec('BEGIN IMMEDIATE');
             try {
@@ -400,7 +469,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
                 writeProductFlavors(db,id,inventory);
               }
               for(const option of inventory.flavors.values())validateFlavorPrice(b.price,option.markup,fail);
-              db.prepare('UPDATE products SET name=?,sku=?,category=?,price=?,cost=?,stock=?,active=?,image=?,description=?,short_description=?,card_badge=?,sort_order=?,image_fit=? WHERE id=?').run(...p,sort,fit,id);
+              db.prepare('UPDATE products SET name=?,sku=?,category=?,price=?,cost=?,stock=?,active=?,image=?,description=?,short_description=?,card_badge=?,cashback_points=?,sort_order=?,image_fit=? WHERE id=?').run(...p,sort,fit,id);
               productImages.replace(id,b,saved);
               if(b.visible!==undefined){if(b.visible&&saved.stock===0)fail(400,'Нет остатка. Сначала оформите закупку.');db.prepare('UPDATE products SET visible=? WHERE id=?').run(bool(b.visible),id);}
               db.exec('COMMIT');
@@ -481,7 +550,18 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
             fail(400,'Укажите числовой Telegram ID менеджера, например 123456789.');
           }
           shop.managerTelegramId=managerId;
+          const managerUsername=str(b.managerTelegramUsername??saved.managerTelegramUsername??'','Username менеджера',33,false).replace(/^@/,'');
+          if(managerUsername&&!telegramUsernamePattern.test(managerUsername))fail(400,'Проверьте username менеджера в Telegram.');
+          shop.managerTelegramUsername=managerUsername;
           saveSettings('shop',shop);
+          return json(res,200,{ok:true});
+        }
+        if(path==='/api/settings/loyalty'&&method==='PATCH'){
+          const b=await body(req);
+          const mode=choice(b.mode,['percent','per_item']);
+          const percent=referralPercent(b.percent);
+          const maxSpendPercent=num(b.maxSpendPercent,'Максимум списания',100);
+          saveSettings('loyalty',{mode,percent,maxSpendPercent});
           return json(res,200,{ok:true});
         }
         if(path==='/api/settings/payment'&&method==='PATCH') {
@@ -543,8 +623,14 @@ function validateFlavors(values) {
   return flavors;
 }
 
+function validateProductBadge(value) {
+  const badge=str(value??'','Плашка на карточке',32,false);
+  if(!badge.isWellFormed()||/\p{Cc}/u.test(badge))fail(400,'Укажите текст плашки в одну строку.');
+  return badge;
+}
+
 function validateProduct(b) {
-  return [str(b.name,'Название'),str(b.sku,'Артикул',40),str(b.category??'','Категория',80,false),num(b.price,'Цена'),num(b.cost,'Закупочная цена'),num(b.stock,'Остаток',1000000),bool(b.active),'',str(b.description,'Описание',2000,false),str(b.short_description??'','Краткое описание',2000,false),choice(b.card_badge??'',productCardBadges)];
+  return [str(b.name,'Название'),str(b.sku,'Артикул',40),str(b.category??'','Категория',80,false),num(b.price,'Цена'),num(b.cost,'Закупочная цена'),num(b.stock,'Остаток',1000000),bool(b.active),'',str(b.description,'Описание',2000,false),str(b.short_description??'','Краткое описание',2000,false),validateProductBadge(b.card_badge),num(b.cashback_points??0,'Кэшбек',1000000)];
 }
 function validateBanner(b) {
   if(!/^#[0-9a-f]{6}$/i.test(b.color)) fail(400,'Некорректный цвет.');

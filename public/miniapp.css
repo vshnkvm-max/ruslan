@@ -928,3 +928,37 @@ dialog .referral-rules :is(.referral-warning, .referral-tip) { padding: 10px; bo
 #product-cart { margin-top: 9px; color: var(--red); background: #fff0f3; box-shadow: none; }
 
 .checkout-payment .checkout-choices > label:only-child { grid-column: 1 / -1; }
+
+.order-success-icon {
+  display: grid;
+  place-items: center;
+  margin: 10px 0 16px;
+  color: var(--red);
+}
+.order-success-icon svg {
+  width: 50px;
+  height: 50px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.order-contact-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 48px;
+  margin-top: 16px;
+  padding: 10px;
+  border: 2px solid var(--red);
+  border-radius: 16px;
+  color: #c90027;
+  background: #fff;
+  text-align: center;
+  text-decoration: none;
+  font-weight: 750;
+}
+.order-contact-button svg { width: 22px; height: 22px; flex: none; }
+dialog .order-contact-note { color: #685660; font-size: 13px; }
