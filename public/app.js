@@ -149,9 +149,14 @@ function orderTelegramContact(order,withAvatar=false) {
   : `<div class="${classes}">${person}</div>`;
 }
 const statusLabels={new:'Новый',accepted:'В работе',completed:'Выполнен',cancelled:'Отменён',pending:'На модерации',published:'Опубликован',hidden:'Скрыт'};
-let state={user:null,data:null,page:'products',query:'',filter:'all',category:'all',pageNumber:1,selected:new Set(),customerSelected:new Set(),customerMinSpent:0,customerMinOrders:0,productSort:'manual',contentTab:'info'};
+let state={user:null,data:null,page:'products',query:'',filter:'all',category:'all',pageNumber:1,selected:new Set(),customerSelected:new Set(),customerMinSpent:0,customerMinOrders:0,productSort:'manual'};
 const mobileCatalog={search:'',tab:'options',photo:0};
-const pageFromHash=()=>embeddedAdmin&&/^#products\?/.test(location.hash)?'products':location.hash.slice(1);
+function pageFromHash(){
+ const page=location.hash.slice(1);
+ if(page.startsWith('content?'))return 'content';
+ if(embeddedAdmin&&page.startsWith('products?'))return 'products';
+ return page;
+}
 let previousFocus=null;
 let productCard=null;
 let lastRenderedPage=null;
@@ -314,7 +319,7 @@ function renderMain(){
  const main=$('#main-content');
  main.dataset.page=state.page;
  main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,{...mobileCatalog,filter:state.filter,sort:state.productSort},catalogHelpers,
-  productActionsButton()+button('product-sort-menu','Сортировка','down','secondary tg-catalog-sort','aria-haspopup="dialog"')):(renderers[state.page]||renderProducts)();
+  {sort:productSortButton(),actions:productActionsButton()}):(renderers[state.page]||renderProducts)();
  if(state.page==='products')updateProductSelection();
  if(state.page==='customers')updateMobileCustomerSelection();
  if(catalog&&route.table)main.insertAdjacentHTML('afterbegin','<div class="tg-catalog-return"><a class="tg-catalog-back" href="#products">'+icon('back')+'К категориям</a></div>');
@@ -362,6 +367,9 @@ function productCheckbox(p) {
 function productActionsButton() {
  return `<button type="button" class="button secondary catalog-actions-button" data-action="product-actions" aria-haspopup="dialog">
   Действия<span class="catalog-selection-count" hidden></span>${icon('down')}</button>`;
+}
+function productSortButton(){
+ return button('product-sort-menu','Сортировка','down','secondary catalog-sort-button','aria-haspopup="dialog"');
 }
 function productStatusFilter() {
  const options=[['all','Товары в работе'],['low','Заканчиваются'],['out','Нет в наличии'],['archived','Архив']];
@@ -433,7 +441,7 @@ function renderProducts(){
    <button class="icon-button" data-action="manage-categories" aria-label="Управление категориями">${icon('settings')}</button>
    <button class="category-add icon-button" data-action="add-category" aria-label="Добавить категорию">${icon('plus')}</button>
   </div></div>
-  <div class="toolbar">${search('Поиск по товарам…')}<div class="toolbar-right catalog-toolbar-controls">${productStatusFilter()}${button('product-sort-menu','Сортировка','down','secondary catalog-sort-button','aria-haspopup="dialog"')}${productActionsButton()}</div></div>
+  <div class="toolbar catalog-toolbar">${productSortButton()}${search('Поиск по товарам…')}<div class="toolbar-right catalog-toolbar-controls">${productStatusFilter()}${productActionsButton()}</div></div>
   <div class="table-scroll"><table class="products-table mobile-records">
    <thead><tr>
     <th class="check-cell" data-mobile-label="Выбрать все"><input type="checkbox" id="select-all" ${pag.rows.length?'':'disabled'} aria-label="Выбрать товары на странице"></th>
@@ -751,18 +759,22 @@ function renderDeliverySettings(delivery) {
 }
 function renderContent(){
  const d=state.data,s=d.shop;
- const tabs=[['info','Информация о магазине'],['banners','Баннеры'],['texts','Тексты'],['loyalty','Лояльность']];
- const tabBar=`<div class="content-tabs">${tabs.map(([key,label])=>`<button data-action="content-tab" data-value="${key}"
-  class="${state.contentTab===key?'active':''}">${label}${key==='banners'?` <span>${d.banners.length}</span>`:''}</button>`).join('')}</div>`;
+ const tabs=[['info','Информация о магазине'],['delivery','Доставка'],['banners','Баннеры'],['texts','Тексты'],['loyalty','Лояльность']];
+ const requestedTab=new URLSearchParams(location.hash.split('?')[1]).get('tab');
+ const activeTab=tabs.some(([key])=>key===requestedTab)?requestedTab:'info';
+ const tabBar=`<div class="content-tabs" role="group" aria-label="Настройки магазина">${tabs.map(([key,label])=>
+  `<button type="button" data-action="content-tab" data-value="${key}" aria-pressed="${activeTab===key}"
+   class="${activeTab===key?'active':''}">${label}${key==='banners'?` <span>${d.banners.length}</span>`:''}</button>`).join('')}</div>`;
  let content;
- if(state.contentTab==='info'){
+ if(activeTab==='info'){
   content=`<div class="content-form-layout shop-settings-layout">
    ${renderTelegramSettings(s,d.orderNotifications)}
    ${renderPaymentSettings(d.payment||paymentDefaults)}
-   ${renderDeliverySettings(d.delivery||deliveryDefaults)}
   </div>`;
- }else if(state.contentTab==='texts')content=renderBotTexts(d.texts||{});
- else if(state.contentTab==='loyalty')content=renderLoyaltySettings(d.loyalty||loyaltyDefaults);
+ }else if(activeTab==='delivery'){
+  content=`<div class="content-form-layout shop-settings-layout">${renderDeliverySettings(d.delivery||deliveryDefaults)}</div>`;
+ }else if(activeTab==='texts')content=renderBotTexts(d.texts||{});
+ else if(activeTab==='loyalty')content=renderLoyaltySettings(d.loyalty||loyaltyDefaults);
  else content=`<div class="banner-toolbar"><span class="muted">Баннеры на главной странице магазина</span>${button('add-banner','Добавить баннер')}</div><div class="banner-grid">${d.banners.length?d.banners.map(b=>`<article class="panel banner-card"><div class="banner-visual ${b.image?'has-image':''}" style="--banner-color:${e(b.color)}">${b.image?`<img class="banner-cover" ${adminMediaSource(b.image)} alt="${e(b.title)}">`:''}<span class="banner-brand">${e(s.name)}</span><h2>${e(b.title)}</h2><p>${e(b.subtitle)}</p><span class="banner-circle"></span><span class="banner-arrow">${icon('arrow')}</span></div><div class="banner-card-bottom"><span class="badge ${b.active?'published':'hidden'}"><i></i>${b.active?'Активен':'Скрыт'}</span><div><button class="icon-button" data-action="edit-banner" data-id="${b.id}" aria-label="Редактировать баннер">${icon('edit')}</button><button class="icon-button danger" data-action="delete-banner" data-id="${b.id}" aria-label="Удалить баннер">${icon('trash')}</button></div></div></article>`).join(''):`<div class="panel banner-empty">${empty('Баннеров пока нет','Создайте первый баннер для главной страницы магазина.',button('add-banner','Добавить первый баннер'))}</div>`}</div>`;
  return pageHeading('Редактирование')+tabBar+content;
 }
@@ -1401,7 +1413,7 @@ document.addEventListener('click',async event=>{
   else if(action==='backdrop-close'&&event.target===el)dismissModal();
   else if(action==='open-nav')setNavigation(true,el);
   else if(action==='close-nav')setNavigation(false);
-  else if(action==='content-tab'){state.contentTab=value;renderMain();}
+  else if(action==='content-tab')location.hash=value==='info'?'content':`content?tab=${value}`;
   else if(action==='export')exportData();
   else if(action==='copy'){await navigator.clipboard.writeText(value);toast('Скопировано');}
   else if(action==='notifications'){if(state.page==='orders'){state.filter='new';state.query='';state.pageNumber=1;renderMain();void syncOrderAlerts();}else{requestedFilter='new';location.hash='orders';}}
@@ -1640,6 +1652,7 @@ document.addEventListener('submit',async event=>{
 window.addEventListener('hashchange',event=>{
  const page=pageFromHash();
  const nextPage=nav.some(item=>item[0]===page)?page:'products';
+ const insideSettings=nextPage==='content'&&state.page==='content';
  const moveToCatalog=Boolean(embeddedPhone?.matches&&nextPage==='products');
  const insideCatalog=moveToCatalog&&state.page==='products';
  if(embeddedAdmin){
@@ -1657,6 +1670,7 @@ window.addEventListener('hashchange',event=>{
  if(state.user&&state.data){
   renderShell();
   if(moveToCatalog)$('#main-content h1[tabindex="-1"]')?.focus({preventScroll:true});
+  if(insideSettings)$('[data-action="content-tab"][aria-pressed="true"]')?.focus({preventScroll:true});
  }
 });
 embeddedPhone?.addEventListener('change',()=>{if(state.user&&state.data){setNavigation(false);renderMain();}});

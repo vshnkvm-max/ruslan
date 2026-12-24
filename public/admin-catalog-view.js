@@ -156,7 +156,7 @@ export function renderProductDetails(data,product,view,{icon,artwork},showHeadin
     <div class="catalog-product-tab-content">${renderProductTab(data,product,view.tab,{icon})}</div>`;
 }
 
-export function renderCatalog(data,route,view,helpers,actions) {
+export function renderCatalog(data,route,view,helpers,{sort,actions}) {
   const {icon}=helpers;
   const product=route.id&&data.products.find(item=>item.id===route.id);
   if(product)return `<section class="tg-product">
@@ -167,6 +167,7 @@ export function renderCatalog(data,route,view,helpers,actions) {
     ${route.category!==null?`<a class="tg-catalog-back" href="#products">${icon('back')}Категории</a>`:''}
     <h1 tabindex="-1">${route.category===null?'Товары':e(categoryName(route.category))}</h1>
     <div class="tg-catalog-toolbar">
+      ${sort}
       <div class="tg-catalog-search">${icon('search')}<input type="search" id="tg-catalog-search" value="${e(view.search)}" placeholder="Поиск" aria-label="Поиск товаров"></div>
       <div class="tg-catalog-status" role="group" aria-label="Статус товаров">
         <button type="button" data-action="catalog-status" data-value="all" aria-pressed="${view.filter!=='archived'}">В работе</button>

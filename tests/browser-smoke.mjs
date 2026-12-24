@@ -27,6 +27,14 @@ try {
  if(screenshots)await page.screenshot({path:join(screenshots,'products.png'),fullPage:true});
  assert.equal(await page.locator('.products-table tbody tr').count(),0);
  assert.equal(await page.locator('.metrics-grid').count(),0);
+ const catalogSort=page.getByRole('button',{name:'Сортировка',exact:true});
+ for(const width of [1440,838,390]){
+  await page.setViewportSize({width,height:1080});
+  const sort=await catalogSort.boundingBox();
+  const search=await page.locator('.catalog-toolbar .search-field').boundingBox();
+  assert.ok(sort&&search&&sort.x>=0&&sort.x+sort.width<=search.x&&search.x+search.width<=width,`Catalog controls fit at ${width}px`);
+ }
+ await page.setViewportSize({width:1440,height:1080});
  await page.locator('nav a[href="#statistics"]').click();
  await page.getByRole('heading',{name:'Статистика',exact:true}).waitFor();
  assert.equal(await page.locator('.statistics-group').count(),4);
@@ -53,10 +61,22 @@ try {
  await page.locator('nav a[href="#content"]').click();
  const shopForm=page.locator('#shop-form');
  assert.deepEqual(await shopForm.evaluate(form=>[...new FormData(form).keys()]),['botUsername','managerTelegramId','managerTelegramUsername']);
+ await page.getByRole('button',{name:'Доставка',exact:true}).click();
+ const deliveryForm=page.locator('#delivery-settings-form');
+ await deliveryForm.getByLabel('Цена доставки, ₽').fill('175');
+ await deliveryForm.getByLabel('Бесплатно от, ₽').fill('2500');
+ const deliverySaved=page.waitForResponse(response=>response.url().endsWith('/api/settings/delivery'));
+ await deliveryForm.getByRole('button',{name:'Сохранить изменения'}).click();
+ assert.equal((await deliverySaved).status(),200);
+ await page.reload();
+ assert.equal(await page.getByRole('button',{name:'Доставка',exact:true}).getAttribute('aria-pressed'),'true');
+ assert.equal(await deliveryForm.getByLabel('Цена доставки, ₽').inputValue(),'175');
+ assert.equal(await deliveryForm.getByLabel('Бесплатно от, ₽').inputValue(),'2500');
+ assert.match(page.url(),/#content\?tab=delivery$/);
  await page.getByRole('button',{name:/Баннеры/}).click();
  await page.getByRole('heading',{name:'Баннеров пока нет',exact:true}).waitFor();
  assert.equal(await page.locator('[data-action=preview],.content-aside').count(),0);
- await page.reload();await page.locator('#shop-form').waitFor();await page.getByRole('button',{name:/Баннеры/}).click();await page.getByRole('heading',{name:'Баннеров пока нет',exact:true}).waitFor();
+ await page.reload();await page.getByRole('heading',{name:'Баннеров пока нет',exact:true}).waitFor();
  const storefront=await page.evaluate(async()=>await (await fetch('/api/storefront')).json());assert.deepEqual(storefront.products,[]);assert.deepEqual(storefront.banners,[]);
  const emptyShop=await browser.newPage({viewport:{width:480,height:440},reducedMotion:'reduce'});
  await emptyShop.route('https://telegram.org/**',route=>route.fulfill({contentType:'text/javascript',body:''}));
@@ -79,6 +99,9 @@ try {
  await adminMiniApp.getByLabel('Пароль',{exact:true}).fill('browser-test-password');
  await adminMiniApp.locator('#login-form button[type=submit]').click();
  await adminMiniApp.locator('.tg-catalog').waitFor();
+ await adminMiniApp.getByRole('button',{name:'Сортировка',exact:true}).click();
+ await adminMiniApp.getByRole('dialog',{name:'Сортировка товаров',exact:true}).waitFor();
+ await adminMiniApp.getByRole('button',{name:'Закрыть',exact:true}).click();
  const adminNav=adminMiniApp.getByRole('navigation',{name:'Быстрые разделы'});
  const adminBars=adminMiniApp.locator('.topbar,.tg-admin-nav,.tg-admin-create');
  const barBounds=()=>adminBars.evaluateAll(bars=>bars.map(bar=>bar.getBoundingClientRect().toJSON()));
@@ -99,6 +122,8 @@ try {
  await adminNav.getByRole('link',{name:'Товары',exact:true}).click();
  await adminMiniApp.locator('.tg-catalog').waitFor();
  assert.deepEqual(await barBounds(),catalogBounds);
+ await adminMiniApp.goto(base+'/admin-miniapp#content?tab=delivery');
+ assert.equal(await adminMiniApp.locator('#delivery-settings-form input[name=fee]').inputValue(),'175');
  await adminMiniApp.close();
  console.log('PASS: narrow Telegram admin bars stay fixed when the scrollbar appears or disappears');
 
