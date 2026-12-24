@@ -18,7 +18,7 @@ const telegram=window.Telegram?.WebApp;
 let session=readMiniappSession();
 const state={
   section:new URLSearchParams(location.search).get('tab')==='orders'?'orders':'analytics',period:'month',date:reportToday(),measure:'revenue',
-  productQuery:'',category:'',journalType:'all',journalQuery:'',
+  productQuery:'',productSort:'manual',category:'',journalType:'all',journalQuery:'',
   report:null,products:[],journal:[],suppliers:[],loaded:false,request:null,displayedPeriod:null,displayedDate:null,
   orderTab:'new',orders:[],counts:{},orderNext:null,orderRequest:null,orderLoaded:false,orderPending:false
 };
@@ -113,6 +113,8 @@ function renderProductRows() {
   const query=state.productQuery.trim().toLocaleLowerCase('ru');
   const items=state.products.filter(product=>(!state.category||product.category===state.category)&&
     (!query||[product.name,product.category].some(text=>text.toLocaleLowerCase('ru').includes(query))));
+  if(state.productSort==='name')items.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  if(state.productSort==='price')items.sort((a,b)=>a.price-b.price);
   $('#report-list').innerHTML=items.length?`<div class="record-group">${items.map(product=>`<article class="list-card catalog-row">
     <div class="list-title">
       <span class="record-icon">${adminIcon('box')}</span>
@@ -138,7 +140,7 @@ function renderJournalRows() {
     <div class="list-title">
       <span class="record-icon" data-type="${entry.type}">${adminIcon(journalIcons[entry.type])}</span>
       <div class="record-body"><h3>${entry.document_id?`<button type="button" class="journal-link" data-document="${entry.document_id}" data-kind="${entry.type}">${escapeHtml(entry.label)}${adminIcon('arrow')}</button>`:escapeHtml(entry.label)}</h3>
-        <p>${journalTime.format(new Date(entry.date))} · ${escapeHtml(entry.status)}</p>
+        <p>${entry.document_date?'':journalTime.format(new Date(entry.date))+' · '}${escapeHtml(entry.status)}</p>
         ${entry.party?`<p>${escapeHtml(entry.party)}</p>`:''}</div>
       <strong>${currency(entry.total)}</strong>
     </div>
@@ -247,7 +249,16 @@ function render() {
     content.innerHTML=`<div class="report-filters">
       ${searchField('product-query','Поиск товара','Поиск товара',state.productQuery)}
       <select id="product-category" aria-label="Категория">${optionsAt([['','Все категории'],...categories().map(name=>[name,name])],state.category)}</select>
-    </div><div id="report-list"></div>`;
+    </div>
+    <details class="compact-product-sort">
+     <summary>Сортировка товаров</summary>
+     <label>Порядок списка<select id="product-sort">${optionsAt([['manual','По позиции'],['name','По названию'],['price','По цене']],state.productSort)}</select></label>
+     ${state.products.length?`<form id="product-position" class="sheet-form">
+      <label>Товар<select name="product_id">${state.products.map(product=>`<option value="${product.id}" data-sort-order="${product.sort_order}">${escapeHtml(product.name)}</option>`).join('')}</select></label>
+      <label>Позиция в каталоге<input name="sort_order" type="number" min="0" max="1000000" step="1" value="${state.products[0].sort_order}" required></label>
+      <button type="submit" class="admin-secondary">Сохранить порядок</button>
+     </form>`:''}
+    </details><div id="report-list"></div>`;
     renderProductRows();
     return;
   }
@@ -360,8 +371,29 @@ $('#report-content').addEventListener('input',event=>{
 });
 $('#report-content').addEventListener('change',event=>{
   if(event.target.id==='report-date' && event.target.value){state.date=event.target.value;void load();}
+  if(event.target.id==='product-sort'){state.productSort=event.target.value;renderProductRows();}
+  if(event.target.name==='product_id'&&event.target.form?.id==='product-position'){
+    event.target.form.elements.sort_order.value=event.target.selectedOptions[0].dataset.sortOrder;
+  }
   if(event.target.id==='product-category'){state.category=event.target.value;renderProductRows();}
   if(event.target.id==='journal-type'){state.journalType=event.target.value;renderJournalRows();}
+});
+$('#report-content').addEventListener('submit',async event=>{
+  const form=event.target;
+  if(form.id!=='product-position')return;
+  event.preventDefault();
+  const submit=event.submitter;
+  if(submit.disabled)return;
+  submit.disabled=true;
+  notice('');
+  try{
+    await api('action',{action:'product-sort',payload:{
+      id:Number(form.elements.product_id.value),sort_order:Number(form.elements.sort_order.value)
+    }});
+    state.productSort='manual';
+    await load(true);
+  }catch(error){notice(error.message);}
+  finally{submit.disabled=false;}
 });
 $('#reload').addEventListener('click',()=>void load(true));
 $('#admin-login').addEventListener('submit',async event=>{

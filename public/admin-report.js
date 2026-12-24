@@ -1,3 +1,4 @@
+import { documentTimestamp } from './document-dates.js';
 export const periods = {day:'День',week:'Неделя',month:'Месяц',year:'Год'};
 export const measures = {revenue:'Выручка',cost:'Себестоимость',profit:'Прибыль',average:'Средний чек'};
 const zone = 'Europe/Moscow';
@@ -62,7 +63,7 @@ export function inventoryReport({products,orders,sales,transactions}, period='mo
   const salePayments=new Set();
   for(const sale of sales) {
     if(sale.transaction_id)salePayments.add('t'+sale.transaction_id);
-    if(sale.posted)entry(sale.created_at,sale.total,costOf(sale.items));
+    if(sale.posted)entry(documentTimestamp(sale),sale.total,costOf(sale.items));
   }
   for(const transaction of transactions) {
     if(transaction.type==='income'&&transaction.category==='Продажа'&&!salePayments.has(transaction.id)) {

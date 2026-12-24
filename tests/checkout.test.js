@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createECDH, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import webPush from 'web-push';
 import { createApp } from '../server.js';
 import { digest } from '../lib/auth.js';
@@ -438,8 +439,14 @@ test('buyer bot only sends saved templates, with one message per checkout and ac
     { update_id: 2, message: { date, text: '/start', from, chat: { type: 'group', id: -1 } } },
     { update_id: 3, message: { date, text: '/start info', from, chat } }
   ];
-  await app.storefrontBot.tick();
   const messages = () => telegramCalls.filter(call => call.method === 'sendMessage').map(call => call.payload);
+  // The background worker can poll just before these updates arrive and use its regular poll interval.
+  const deadline=Date.now()+4500;
+  while(!messages().length){
+    await app.storefrontBot.tick();
+    if(messages().length||Date.now()>=deadline)break;
+    await delay(50);
+  }
   assert.deepEqual(messages().map(message => message.text), ['Привет, <b>&lt;Мира&gt; Ли</b>!']);
   assert.deepEqual(messages()[0].reply_markup.inline_keyboard[0][0], { text: 'В магазин', web_app: { url: 'https://example.test/miniapp' } });
   assert.equal(messages()[0].chat_id, String(customerId));
@@ -488,6 +495,33 @@ test('loyalty keeps the checkout award and enforces the configured spending limi
   assert.equal((await request('/orders/'+orderId,'PATCH',{status:'completed'},true)).status,200);
   assert.equal(app.db.prepare('SELECT balance FROM customers WHERE telegram_id=?').get(9988).balance,164);
   assert.equal((await request('/settings/loyalty','PATCH',{mode:'percent',percent:5,maxSpendPercent:50},true)).status,200);
+});
+
+test('delivery settings apply at checkout and popularity preserves category positions', async () => {
+  const preferred=product(12), viewed=product(8);
+  app.db.prepare("UPDATE products SET category='Для дома',sort_order=20 WHERE id=?").run(preferred);
+  app.db.prepare("UPDATE products SET category='Для дома',sort_order=10,views=200 WHERE id=?").run(viewed);
+  assert.equal((await request('/settings/delivery','PATCH',{fee:125,freeFrom:600},true)).status,200);
+  const payload={...bodyFor(preferred),init_data:signedUser(99888),delivery_method:'address',delivery_location:'ул. Ленина, 10'};
+  assert.equal((await request('/storefront/orders','POST',{...payload,delivery_fee:100})).status,409);
+  assert.equal(stock(preferred),12);
+  const charged=await request('/storefront/orders','POST',{...payload,delivery_fee:125});
+  assert.equal(charged.status,201);
+  assert.equal(charged.data.order.payable,525);
+  const completed=await request('/orders/'+charged.data.order.id,'PATCH',{status:'completed'},true);
+  assert.equal(completed.status,200);
+  const free=await request('/storefront/orders','POST',{...bodyFor(viewed,3),init_data:payload.init_data,
+    delivery_method:'metro',delivery_location:'Заельцовская',delivery_fee:0});
+  assert.equal(free.status,201);
+  assert.equal(free.data.order.payable,600);
+  const {data:catalog}=await request('/storefront','GET');
+  assert.deepEqual(catalog.delivery,{fee:125,addressFee:125,freeFrom:600});
+  assert.deepEqual(catalog.products.filter(row=>row.category==='Для дома'&&[preferred,viewed].includes(row.id)).map(row=>row.id),[viewed,preferred]);
+  assert.ok(catalog.popular_product_ids.indexOf(preferred)<catalog.popular_product_ids.indexOf(viewed));
+  assert.equal((await request('/settings/delivery','PATCH',{fee:185,freeFrom:null},true)).status,200);
+  const retry=await request('/storefront/orders','POST',{...payload,delivery_fee:125});
+  assert.equal(retry.status,200);
+  assert.equal(retry.data.order.delivery_fee,125);
 });
 
 test('administrator subscriptions receive only new orders and can retry, expire and sign out', async () => {

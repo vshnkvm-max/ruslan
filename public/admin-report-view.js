@@ -39,27 +39,35 @@ export function stockVariants(product) {
 }
 
 export function statisticsChart(values, labels, compact=false) {
-  const flat=compact&&values.every(value=>value===0);
-  const width=compact?340:680,height=flat?96:compact?154:196,left=compact?53:55,top=12;
-  const plotWidth=width-left-(compact?12:15),plotHeight=height-(compact?38:48);
+  const flat=values.every(value=>value===0);
+  const height=flat?92:compact?150:180;
+  const left=64, right=23, top=14;
+  const labelStep=labels.some(label=>label.includes(':'))?46:32;
+  const width=Math.max(compact?340:650,left+right+labelStep*(labels.length-1));
+  const plotWidth=width-left-right,plotHeight=height-top-28;
   const high=flat?1:Math.ceil(Math.max(1,...values)/4)*4;
-  const low=flat?-1:Math.floor(Math.min(0,...values)/4)*4;
+  const low=Math.floor(Math.min(0,...values)/4)*4;
   const x=index=>left+index*plotWidth/Math.max(1,values.length-1);
   const y=value=>top+plotHeight*(high-value)/(high-low);
   const line=values.map((value,index)=>`${index?'L':'M'}${x(index)},${y(value)}`).join(' ');
-  const step=Math.max(1,Math.ceil(labels.length/(compact?6:8)));
-  const gridValues=flat
-    ? [0]
-    : Array.from({length:5},(_,index)=>low+(high-low)/4*index);
-  return `<div class="statistics-chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="График показателя за выбранный период">
-    ${gridValues.map(value=>{
-      const label=compact&&Math.abs(value)>=1000000?compactNumbers.format(value):units(value);
-      return `<line x1="${left}" x2="${left+plotWidth}" y1="${y(value)}" y2="${y(value)}" class="chart-grid"/><text x="${left-8}" y="${y(value)+4}" text-anchor="end">${label}</text>`;
-    }).join('')}
-    <path d="${line} L${x(values.length-1)},${y(0)} L${left},${y(0)} Z" class="chart-area"/>
-    <path d="${line}" class="chart-line" pathLength="1"/>
-    ${values.map((value,index)=>`<circle cx="${x(index)}" cy="${y(value)}" r="${compact?2:3}" class="chart-point"><title>${escapeHtml(labels[index])} · ${currency(value)}</title></circle>${
-      index%step===0?`<text x="${x(index)}" y="${top+plotHeight+(compact?17:24)}" text-anchor="middle">${escapeHtml(labels[index])}</text>`:''
-    }`).join('')}
-  </svg></div>`;
+  const gridValues=flat?[0]:Array.from({length:5},(_,index)=>low+(high-low)/4*index);
+  return `<div class="statistics-chart" tabindex="0" role="region" aria-label="График показателя за выбранный период">
+    <svg viewBox="0 0 ${width} ${height}" style="width:${width}px" aria-hidden="true">
+     ${gridValues.map(value=>{
+       const label=Math.abs(value)>=1000?compactNumbers.format(value):units(value);
+       return `<line x1="${left}" x2="${left+plotWidth}" y1="${y(value)}" y2="${y(value)}" class="chart-grid"/><text x="${left-7}" y="${y(value)+4}" text-anchor="end">${label}</text>`;
+     }).join('')}
+     <path d="${line} L${x(values.length-1)},${y(0)} L${left},${y(0)} Z" class="chart-area"/>
+     <path d="${line}" class="chart-line" pathLength="1"/>
+     ${values.map((value,index)=>`
+      <circle cx="${x(index)}" cy="${y(value)}" r="3" class="chart-point"><title>${escapeHtml(labels[index])} · ${currency(value)}</title></circle>
+      <text class="chart-period-label" x="${x(index)}" y="${height-7}" text-anchor="middle">${escapeHtml(labels[index])}</text>`).join('')}
+    </svg>
+  </div>
+  <details class="statistics-values">
+   <summary>Значения по датам и времени</summary>
+   <table><thead><tr><th scope="col">Дата или время</th><th scope="col">Сумма</th></tr></thead>
+    <tbody>${values.map((value,index)=>`<tr><th scope="row">${escapeHtml(labels[index])}</th><td>${currency(value)}</td></tr>`).join('')}</tbody>
+   </table>
+  </details>`;
 }

@@ -296,3 +296,43 @@ test('admin Telegram binding requires a password and a fresh launch signed by th
     rmSync(directory,{recursive:true,force:true});
   }
 });
+
+test('dated stock documents use the requested day for accounting and default to generic parties', async () => {
+  const directory=mkdtempSync(join(tmpdir(),'shop-dated-documents-'));
+  const {server,db}=createApp({dbPath:join(directory,'shop.db')});
+  try {
+    insertAdmin(db);
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const base='http://127.0.0.1:'+server.address().port;
+    const session=await loginMiniapp(base);
+    const headers={Authorization:'Bearer '+session};
+    const run=async (action,payload,status=200)=>{
+      const response=await post(base,'admin-miniapp/action',{action,payload},headers);
+      const data=await response.json();
+      assert.equal(response.status,status,JSON.stringify(data));
+      return data;
+    };
+    const {id:product}=await run('product',{name:'Лампа',category:'Для дома',price:400,cost:120,request_key:'dated-lamp'});
+    const {id:purchase}=await run('document',{kind:'purchase',posted:true,paid:240,request_key:'dated-purchase',
+      document_date:'2026-04-04',items:[{product_id:product,cost:120,quantity:2}]});
+    assert.equal(db.prepare('SELECT supplier FROM purchases WHERE id=?').get(purchase).supplier,'Оптовый магазин');
+    const sale={kind:'sale',customer:' ',posted:true,paid:400,request_key:'dated-sale',
+      document_date:'2026-04-23',items:[{product_id:product,price:400,quantity:1}]};
+    await run('document',{...sale,document_date:'2026-02-31'},400);
+    const {id}=await run('document',sale);
+    assert.equal(db.prepare('SELECT customer FROM sales WHERE id=?').get(id).customer,'Розничный покупатель');
+    await run('document-date',{kind:'sale',id,document_date:'2026-04-24'});
+    assert.equal(db.prepare('SELECT stock FROM products WHERE id=?').get(product).stock,1);
+    const {report,journal}=await post(base,'admin-miniapp/report',{period:'month',date:'2026-04-01'},headers).then(r=>r.json());
+    assert.equal(report.buckets[22].revenue,0);
+    assert.equal(report.buckets[23].revenue,400);
+    assert.ok(journal.some(row=>row.type==='sale'&&row.date==='2026-04-23T21:00:00.000Z'));
+    const payment=db.prepare('SELECT t.created_at FROM transactions t JOIN sales s ON s.transaction_id=t.id WHERE s.id=?').get(id);
+    assert.equal(payment.created_at,'2026-04-23T21:00:00.000Z');
+    await run('product-sort',{id:product,sort_order:7});
+    assert.equal(db.prepare('SELECT sort_order FROM products WHERE id=?').get(product).sort_order,7);
+  } finally {
+    await new Promise(resolve=>server.close(resolve));
+    rmSync(directory,{recursive:true,force:true});
+  }
+});

@@ -116,7 +116,7 @@ h1,h2,h3{letter-spacing:-.025em}button:focus-visible,a:focus-visible{outline-col
 
 .customer-balance-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.customer-balance-row>strong{font-size:24px}.balance-adjustment-history{margin-top:20px;font-size:13px}.balance-adjustment-history>summary{cursor:pointer}.balance-adjustment{display:grid;gap:5px;padding:12px 0;border-bottom:1px solid #e7ebe2}.balance-adjustment>small{color:#77816d}
 
-.admin-review-media{display:flex;gap:12px;overflow-x:auto;margin:12px 0}.admin-review-media>img,.admin-review-media>video{width:200px;height:160px;flex:0 0 200px;object-fit:contain;border-radius:12px;background:#eef0f2}.admin-review-media>video{background:#111}
+.admin-review-media{display:flex;gap:12px;overflow-x:auto;margin:12px 0}.admin-review-media>:is(.review-photo-thumb,video){width:200px;height:160px;flex:0 0 200px;object-fit:contain;border-radius:12px;background:#eef0f2}.admin-review-media>video{background:#111}
 
 .review-bottom>div{flex-wrap:wrap}
 
@@ -1499,3 +1499,30 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
 .login-form-wrap .telegram-link-choice input { width: auto; height: auto; margin: 0; }
 .telegram-login-button { width: 100%; margin-top: 10px; }
 .tg-catalog-toolbar > .tg-catalog-sort { grid-column: 1 / -1; min-height: 36px; justify-self: start; }
+
+.document-header-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px 16px;
+}
+@media (min-width: 760px) {
+  .document-header-fields:has(input[type="date"]) { grid-template-columns: minmax(0, 1fr) minmax(0, 220px); }
+}
+
+.statistics-chart {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+.statistics-chart text { font-size: 11px; }
+.statistics-values { margin-top: 12px; }
+.statistics-values summary { display: list-item; padding: 6px 0; cursor: pointer; color: var(--muted); }
+.statistics-values table { max-width: 100%; }
+.statistics-values tbody th { font-weight: normal; }
+.statistics-values td { text-align: right; font-variant-numeric: tabular-nums; }
+.revenue-statistics .revenue-card strong,
+.embedded-admin .revenue-statistics .revenue-card strong {
+  font-size: clamp(15px, 2.2vw, 21px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

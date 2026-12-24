@@ -171,8 +171,8 @@ try {
   await page.getByRole('radio',{name:'По метро',exact:true}).check();
   const saved = page.waitForResponse(response => response.url().endsWith('/api/storefront/orders'));
   await page.locator('[data-confirm-checkout]').click(); await saved;
-  await page.getByRole('heading', { name: 'Заказ #1 принят', exact: true }).waitFor();
-  assert.match(await page.locator('.order-fulfillment').innerText(),/Доставка по метро\s+Площадь Маркса/);
+  await page.getByRole('heading', { name: 'Заказ #1 успешно оформлен!', exact: true }).waitFor();
+  assert.match(await page.locator('.order-fulfillment').innerText(),/Станция\s+м\. Площадь Маркса/);
   assert.match(await page.locator('dialog .cart-total').innerText(),/1\s*700/);
   const manager = page.getByRole('link',{name:'Написать менеджеру',exact:true});
   const managerLink = new URL(await manager.getAttribute('href'));
@@ -234,8 +234,8 @@ try {
   assert.equal(await rublesToggle.isDisabled(),true);
   assert.equal(await increaseRubles.isDisabled(),true);
   assert.equal(await decreaseRubles.isDisabled(),true);
-  await page.locator('[data-confirm-checkout]').click(); await page.getByRole('heading', { name: 'Заказ #2 принят', exact: true }).waitFor();
-  assert.match(await page.locator('.order-fulfillment').innerText(),/Доставка по адресу\s+улица Ленина, 10/);
+  await page.locator('[data-confirm-checkout]').click(); await page.getByRole('heading', { name: 'Заказ #2 успешно оформлен!', exact: true }).waitFor();
+  assert.match(await page.locator('.order-fulfillment').innerText(),/Доставка по адресу · улица Ленина, 10/);
   assert.match(new URL(await manager.getAttribute('href')).searchParams.get('text'),/Пишу по заказу #2/);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM orders').get().n, 2); assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock, 2);
 
@@ -353,10 +353,11 @@ try {
   assert.match(await page.locator('#checkout-transfer-fee').innerText(),/\+100\s*₽/);
   assert.match(await page.locator('#checkout-payable').innerText(),/4\s*750/);
   await page.locator('[data-confirm-checkout]').click();
-  await page.getByRole('heading',{name:'Заказ #3 принят',exact:true}).waitFor();
-  assert.match(await page.locator('.order-payment-note').innerText(),/Перевод/);
+  await page.getByRole('heading',{name:'Заказ #3 успешно оформлен!',exact:true}).waitFor();
+  await page.getByText('Подробности оплаты',{exact:true}).click();
+  assert.match(await page.locator('.order-receipt-breakdown').innerText(),/Способ оплаты\s+Перевод/);
   assert.equal(db.prepare('SELECT transfer_fee FROM orders WHERE id=3').get().transfer_fee,100);
-  assert.equal(await page.locator('.order-fulfillment').innerText(),'Самовывоз');
+  assert.match(await page.locator('.order-fulfillment').innerText(),/Получение\s+Самовывоз/);
   assert.deepEqual(db.prepare('SELECT name FROM order_items WHERE order_id=3 ORDER BY id').all().map(row=>row.name),['Тестовый товар — Ягода','Тестовый товар — Мята']);
   assert.deepEqual(db.prepare('SELECT price FROM order_items WHERE order_id=3 ORDER BY id').all().map(row=>row.price),[2400,2250]);
   assert.equal(db.prepare('SELECT stock FROM products WHERE id=1').get().stock,4);

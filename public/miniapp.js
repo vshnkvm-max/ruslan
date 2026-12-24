@@ -1,3 +1,5 @@
+import { enableReviewPhotoViewer } from './review-photo.js';
+import { deliveryDefaults, deliveryPrice } from './checkout-delivery.js';
 import { loyaltyDefaults, orderCashback } from './checkout-loyalty.js';
 import { availablePayments, paymentDefaults, paymentLabels, transferCommission } from './checkout-payment.js';
 
@@ -66,13 +68,16 @@ const icons = {
   previousPhoto: icon('<path d="m14 6-6 6 6 6"/>'),
   nextPhoto: icon('<path d="m10 6 6 6-6 6"/>'),
   chevron: icon('<path d="m9 5 7 7-7 7"/>'),
-  check: icon('<path d="m5 12 4 4L19 6"/>')
+  check: icon('<path d="m5 12 4 4L19 6"/>'),
+  calendar: icon('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h2m4 0h2"/>'),
+  pin: icon('<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>'),
+  info: icon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>')
 };
 const money = value => new Intl.NumberFormat('ru-RU', {
   style: 'currency', currency: 'RUB', maximumFractionDigits: 0
 }).format(value);
 const moneyMarkup = value => money(value).replace('₽', '<span class="currency-symbol">₽</span>');
-const metroDeliveryFee = () => data?.metro_delivery_fee ?? 0;
+const deliverySettings = () => data?.delivery ?? {...deliveryDefaults,fee:data?.metro_delivery_fee??deliveryDefaults.fee};
 const pickupAddress = 'Новосибирск, метро «Площадь Маркса», выход № 4, ТЦ «Грани».';
 // Telegram's display data is used only for presentation and local cart separation.
 // It never authorizes access to customers, orders or any other private API.
@@ -495,7 +500,7 @@ async function selectCategory(next) {
 function render(animateProducts = true) {
   stopCategorySlide();
   $('#catalog-page').classList.toggle('no-product-entrance', !animateProducts);
-  const items = data.products.filter(product => !category || product.category === category);
+  const items = category ? data.products.filter(product=>product.category===category) : data.popularProducts;
   $('#count').textContent = `${items.length} товаров`;
   $('#products').innerHTML = items.map((product, index) => `
     <article class="product" style="--item-index:${Math.min(index, 7)}">
@@ -529,6 +534,9 @@ async function load({animateProducts=true} = {}) {
     const payload=await response.json();
     if(!payload||!Array.isArray(payload.products))throw new Error('Некорректный каталог.');
     data={...payload,categories:Array.isArray(payload.categories)?payload.categories:[...new Set(payload.products.map(product=>product.category).filter(Boolean))],banners:Array.isArray(payload.banners)?payload.banners:[],reviews:Array.isArray(payload.reviews)?payload.reviews:[]};
+    const byId=new Map(data.products.map(product=>[product.id,product]));
+    const popular=Array.isArray(payload.popular_product_ids)?new Set(payload.popular_product_ids):new Set();
+    data.popularProducts=[...Array.from(popular,id=>byId.get(id)).filter(Boolean),...data.products.filter(product=>!popular.has(product.id))];
     stage='render';
     document.title = 'GAS SHOP — магазин';
     if (!data.categories.includes(category)) category = '';
@@ -836,7 +844,15 @@ let reviewDraft=null,reviewEligibility={key:null,items:[],next:null,loaded:false
 let reviewEligibilityVersion=0;
 const reviewDate=value=>new Date(value).toLocaleDateString('ru-RU');
 const reviewCountLabel=value=>`${value} ${{one:'отзыв',few:'отзыва',many:'отзывов',other:'отзывов'}[new Intl.PluralRules('ru').select(value)]}`;
-function reviewMediaMarkup(review){return review.media?.length?`<div class="review-media-list">${review.media.map(file=>file.type==='video'?`<video src="${escape(file.url)}" controls playsinline preload="none" aria-label="Видео к отзыву"></video>`:`<img src="${escape(file.url)}" alt="Фото к отзыву о товаре ${escape(review.product_name)}" loading="lazy" decoding="async">`).join('')}</div>`:'';}
+enableReviewPhotoViewer();
+function reviewMediaMarkup(review){
+ if(!review.media?.length)return '';
+ return `<div class="review-media-list">${review.media.map(file=>file.type==='video'
+  ? `<video src="${escape(file.url)}" controls playsinline preload="none" aria-label="Видео к отзыву"></video>`
+  : `<button type="button" class="review-photo-thumb" data-review-photo aria-label="Увеличить фото к отзыву">
+     <img src="${escape(file.url)}" alt="Фото к отзыву о товаре ${escape(review.product_name)}" loading="lazy" decoding="async">
+    </button>`).join('')}</div>`;
+}
 function reviewCard(review,{own=false,showProduct=true}={}){
  const rating=Math.max(0,Math.min(5,Math.trunc(Number(review.rating)||0))),statuses={pending:'На модерации',published:'Опубликован',hidden:'Скрыт'};
  return `<article class="review review-card${own?' my-review':''}"><div class="review-author-row"><strong>${escape(review.author_name||'Покупатель')}</strong><time datetime="${escape(review.created_at)}">${reviewDate(review.created_at)}</time></div><div class="review-stars" aria-label="Оценка ${rating} из 5">${'★'.repeat(rating)}${'☆'.repeat(5-rating)}</div>${showProduct?`<div class="review-product-name">${escape(review.product_name)}</div>`:''}${own?`<span class="my-review-status">${escape(statuses[review.status]||review.status)}</span>`:''}${reviewMediaMarkup(review)}${review.text?`<p>${escape(review.text)}</p>`:''}</article>`;
@@ -1132,7 +1148,11 @@ function openInfo(type) {
         <h3 id="important-delivery-title"><span aria-hidden="true">02</span> Получение заказов</h3>
         <p>Заказ можно получить при личной встрече в месте самовывоза или оформить доставку.</p>
         <div class="important-inset"><strong>Самовывоз · бесплатно</strong><p>${pickupAddress}</p></div>
-        <ul><li><strong>По линии метро</strong> — ${metroDeliveryFee() ? moneyMarkup(metroDeliveryFee()) : 'стоимость указана при оформлении'}.</li><li><strong>Вне линии метро</strong> — стоимость рассчитывается отдельно.</li></ul>
+        <ul>
+          <li><strong>По метро</strong> · ${moneyMarkup(deliverySettings().fee)}</li>
+          <li><strong>По адресу</strong> · ${deliverySettings().addressFee===null?'стоимость уточняется':moneyMarkup(deliverySettings().addressFee)}</li>
+          ${deliverySettings().freeFrom===null?'':`<li><strong>Бесплатная доставка от ${moneyMarkup(deliverySettings().freeFrom)}</strong></li>`}
+        </ul>
       </section>
 
       <section class="important-card important-returns" aria-labelledby="important-returns-title">
@@ -1281,10 +1301,33 @@ function checkoutManagerContact(order) {
   if(username){
     const href=`https://t.me/${username}?text=${encodeURIComponent(draft)}`;
     return `<a class="order-contact-button" href="${escape(href)}" data-order-telegram-link target="_blank" rel="noopener noreferrer">${icons.reviews}Написать менеджеру</a>
-      <p class="order-contact-note">Проверьте текст в Telegram и отправьте сообщение.</p>`;
+      <p class="order-contact-note">${icons.info}<span>Откройте чат и отправьте готовое сообщение менеджеру.</span></p>`;
   }
   return `<a class="order-contact-button" href="tg://user?id=${id}">${icons.reviews}Написать менеджеру</a>
     <button type="button" class="secondary-button" data-copy-order-message="${escape(draft)}">Скопировать текст сообщения</button>`;
+}
+function orderReceipt(order) {
+  const cancelled=order.status==='cancelled';
+  const metro=order.delivery==='Доставка по метро'&&order.address;
+  const meeting=order.meeting_date;
+  return `<section class="order-receipt">
+    ${cancelled?'':`<div class="order-success-icon">${icons.check}</div>`}
+    <h2>Заказ #${order.id} ${cancelled?'отменён':'успешно оформлен!'}</h2>
+    <div class="order-receipt-details">
+      ${meeting?`<p class="order-meeting-date">${icons.calendar}<strong>Дата</strong><time datetime="${escape(meeting)}">${escape(meeting.split('-').reverse().join('.'))}</time></p>`:''}
+      ${order.delivery?`<p class="order-fulfillment">${icons.pin}<strong>${metro?'Станция':'Получение'}</strong>
+       <span>${metro?'м. '+escape(order.address):escape([order.delivery,order.address].filter(Boolean).join(' · '))}</span></p>`:''}
+    </div>
+    <div class="cart-total order-receipt-total"><span>К оплате</span><strong>${moneyMarkup(order.payable??order.total)}</strong></div>
+    ${checkoutManagerContact(order)}
+    <details class="order-receipt-breakdown"><summary>Подробности оплаты</summary>
+      <div class="checkout-subtotal"><span>Способ оплаты</span><strong>${orderPayment(order)}</strong></div>
+      ${order.delivery_fee?`<div class="checkout-subtotal"><span>Доставка</span><strong>${moneyMarkup(order.delivery_fee)}</strong></div>`:''}
+      ${order.transfer_fee?`<div class="checkout-subtotal"><span>Комиссия за перевод</span><strong>+${moneyMarkup(order.transfer_fee)}</strong></div>`:''}
+      ${order.balance_spent?`<div class="checkout-subtotal"><span>${cancelled?'Возвращено баллов':'Оплата баллами'}</span><strong>${moneyMarkup(order.balance_spent)}</strong></div>`:''}
+    </details>
+    <button class="secondary-button order-receipt-close" data-continue>Продолжить покупки${icons.arrow}</button>
+  </section>`;
 }
 function orderPayment(order){
  return order.payment_method==='transfer'?'Перевод':'Наличные';
@@ -1300,7 +1343,7 @@ function renderCustomerOrder(id){
  <div class="customer-order-items">${order.items.map(item=>`<div><span>${escape(item.name)}<small>${item.quantity} × ${moneyMarkup(item.price)}</small></span><strong>${moneyMarkup(item.quantity*item.price)}</strong></div>`).join('')}</div>
  <div class="customer-order-totals">
   <div><span>Стоимость товаров</span><strong>${moneyMarkup(order.total)}</strong></div>
-  ${order.delivery_fee?`<div><span>Доставка по метро</span><strong>${moneyMarkup(order.delivery_fee)}</strong></div>`:''}
+  ${order.delivery_fee?`<div><span>${escape(order.delivery)}</span><strong>${moneyMarkup(order.delivery_fee)}</strong></div>`:''}
   ${order.transfer_fee?`<div><span>Комиссия за перевод</span><strong>+${moneyMarkup(order.transfer_fee)}</strong></div>`:''}
   ${order.balance_spent?`<div><span>${order.status==='cancelled'?'Рубли возвращены':'Списано рублей'}</span><strong>${moneyMarkup(order.balance_spent)}</strong></div>`:''}
   <div><span>К оплате</span><strong>${moneyMarkup(order.payable)}</strong></div>
@@ -1630,7 +1673,7 @@ function checkoutFulfillment(draft) {
           placeholder="Улица и дом в Новосибирске" maxlength="300" value="${mode === 'address' ? escape(draft.delivery_location) : ''}" required>
         <ul id="checkout-address-options" class="checkout-address-options" role="listbox" aria-label="Адреса Новосибирска" hidden></ul>
         <span class="checkout-note" id="checkout-address-status" role="status"></span>
-        <span class="checkout-note" id="checkout-address-price">Стоимость доставки рассчитывается отдельно.</span>
+        <span class="checkout-note" id="checkout-address-price"></span>
       </div>
     </fieldset>
   </fieldset>`;
@@ -1652,9 +1695,16 @@ function refreshCheckoutFulfillment() {
   let receiving = fieldset.hidden ? 'Согласование с менеджером' : 'Самовывоз';
   if (delivery) receiving = metro ? (station ? 'м. ' + station : 'По метро') : (address.value.trim() || 'По адресу');
   $('#checkout-summary-fulfillment').textContent = receiving;
-  const deliveryFee = delivery && metro ? (checkoutLocked ? checkoutDraft.delivery_fee ?? metroDeliveryFee() : metroDeliveryFee()) : 0;
-  $('#checkout-delivery-fee').textContent = delivery && !metro ? 'Уточняется' : money(deliveryFee);
-  return deliveryFee;
+  const config=deliverySettings();
+  const method=delivery?(metro?'metro':'address'):'pickup';
+  const quote=checkoutLocked
+    ? (checkoutDraft.delivery_quote===true || (checkoutDraft.delivery_quote===undefined&&method==='address'&&config.addressFee===null)
+       ? null : checkoutDraft.delivery_fee??0)
+    : deliveryPrice(method,checkoutGoodsTotal(),config);
+  $('#checkout-address-price').textContent=quote===null ? 'Стоимость доставки уточнит менеджер.' :
+    quote===0 ? 'Доставка бесплатно' : `Стоимость доставки: ${money(quote)}`;
+  $('#checkout-delivery-fee').textContent=quote===null ? 'Уточняется' : delivery&&quote===0 ? 'Бесплатно' : money(quote);
+  return quote??0;
 }
 function refreshCheckoutPayment(editingRubles = false) {
   if (!checkoutDraft || !$('#details').open || $('#details').dataset.view !== 'checkout' || !$('#checkout-summary')) return;
@@ -1814,7 +1864,9 @@ async function confirmCheckout() {
     }
     draft.delivery_method = method;
     draft.delivery_location = location?.value.trim();
-    draft.delivery_fee = method === 'metro' ? metroDeliveryFee() : 0;
+    const quote=deliveryPrice(method,checkoutGoodsTotal(),deliverySettings());
+    draft.delivery_fee=quote??0;
+    draft.delivery_quote=quote===null;
     draft.payment_method = $('input[name="checkout-payment"]:checked').value;
     draft.transfer_fee = checkoutTransferFee(draft.payment_method);
     draft.cashback_due = checkoutCashback();
@@ -1853,19 +1905,10 @@ async function confirmCheckout() {
     profileState = { key:'', status:'idle' };
     const { order } = result;
     const cancelled = order.status === 'cancelled';
-    const title = `Заказ #${order.id} ${cancelled ? 'отменён' : 'принят'}`;
+    const title = `Заказ #${order.id} ${cancelled ? 'отменён' : 'успешно оформлен!'}`;
     applyHeaderBalance(initData,order.balance_after);
     if ($('#details').open && modalVersion === dialogVersion) {
-      show(`${cancelled?'':`<div class="order-success-icon">${icons.check}</div>`}<h2>${title}</h2>
-        ${orderMeetingDate(order.meeting_date)}
-        ${orderFulfillment(order)}
-        <p class="order-payment-note"><strong>Оплата · ${orderPayment(order)}</strong></p>
-        ${order.delivery_fee ? `<div class="checkout-subtotal"><span>Доставка по метро</span><strong>${moneyMarkup(order.delivery_fee)}</strong></div>` : ''}
-        ${order.transfer_fee ? `<div class="checkout-subtotal"><span>Комиссия за перевод</span><strong>+${moneyMarkup(order.transfer_fee)}</strong></div>` : ''}
-        ${order.balance_spent ? `<div class="checkout-subtotal"><span>${cancelled ? 'Возвращено рублей' : 'Оплата рублями'}</span><strong>${moneyMarkup(order.balance_spent)}</strong></div>` : ''}
-        <div class="cart-total"><span>К оплате</span><strong>${moneyMarkup(order.payable??order.total)}</strong></div>
-        ${checkoutManagerContact(order)}
-        <button class="primary-button" data-continue>Продолжить покупки${icons.arrow}</button>`, 'checkout');
+      show(orderReceipt(order), 'checkout');
     } else notify(title);
     void load();
   } catch (error) {

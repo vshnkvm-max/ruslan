@@ -681,3 +681,17 @@ body:has(.admin-sheet[open]) { overflow: hidden; }
 .entry-keys [data-key="0"] { grid-column: span 2; }
 .entry-keys .entry-commit { grid-column: span 2; color: #14213e; background: var(--blue); font-size: 16px; }
 .entry-commit span { margin-left: 5px; }
+
+.statistics-chart { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
+.statistics-chart svg { max-width: none; }
+.statistics-values { margin: 8px 0 14px; }
+.statistics-values summary { display: list-item; padding: 6px 0; cursor: pointer; color: var(--muted); }
+.statistics-values table { width: 100%; font-size: 13px; text-align: start; }
+.statistics-values tbody th { font-weight: normal; text-align: start; }
+.statistics-values td { text-align: right; }
+.analytics-overview .overview-value { font-size: clamp(18px, 4.7vw, 26px); overflow-wrap: anywhere; }
+.measure-grid button strong { font-size: clamp(13px, 3.8vw, 19px); overflow-wrap: anywhere; }
+.compact-product-sort { margin: 0 0 12px; padding: 10px 12px; background: var(--surface); border-radius: 12px; }
+.compact-product-sort summary { cursor: pointer; padding: 3px 0; }
+.compact-product-sort label { display: grid; gap: 5px; margin: 9px 0; }
+.compact-product-sort #product-sort { min-height: 38px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: inherit; }

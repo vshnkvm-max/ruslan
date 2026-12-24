@@ -10,7 +10,7 @@ import { sendJson } from './lib/http-response.js';
 import { createInventoryDocuments } from './lib/inventory-documents.js';
 import { flavorKey, flavorName, readProductFlavors, serializeProductFlavors, validateFlavorPrice, writeProductFlavors } from './lib/product-flavors.js';
 import { recordProductView } from './lib/product-views.js';
-import { createStorefrontOrders, orderBalanceSpendStep, orderMetroDeliveryFee, orderMetroLines } from './lib/storefront-orders.js';
+import { createStorefrontOrders, orderBalanceSpendStep, orderMetroLines } from './lib/storefront-orders.js';
 import { createStorefrontReferrals } from './lib/storefront-referrals.js';
 import { createOrderNotifier } from './lib/order-notifications.js';
 import { createOrderPush } from './lib/order-push.js';
@@ -75,7 +75,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     canPoll:()=>botToken.split(':')[0]!==orderBotToken.split(':')[0] || !notifier.registrationEnabled
   });
   const storefrontOrders=createStorefrontOrders(db,{botToken,fail,referrals,enqueuePush:orderPush.enqueue,
-    enqueueBuyer:storefrontBot.enqueueOrder,getPayment:()=>getSettings('payment'),getLoyalty:()=>getSettings('loyalty')});
+    enqueueBuyer:storefrontBot.enqueueOrder,getPayment:()=>getSettings('payment'),getLoyalty:()=>getSettings('loyalty'),getDelivery:()=>getSettings('delivery')});
   const customerHistory=createCustomerHistory(db,{botToken:profileToken,fail,orders:botToken?storefrontOrders:null});
   const customerBalances=createCustomerBalances(db,{fail,num,str});
   const reviewMedia=createReviewMedia(db,{directory:resolve(dirname(dbPath),'review-media'),botToken:profileToken,fail});
@@ -185,7 +185,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     writeoffs:db.prepare('SELECT id,reason,posted,total,comment,items,created_at FROM writeoffs WHERE deleted=0 ORDER BY id DESC').all()
       .map(row=>({...row,items:JSON.parse(row.items)})),
     referrals:referrals.adminList(),
-    banners:db.prepare('SELECT * FROM banners ORDER BY id').all().map(serializeBanner),shop:getSettings('shop'),payment:getSettings('payment'),loyalty:getSettings('loyalty'),texts:getSettings('texts'),referral:getSettings('referral')
+    banners:db.prepare('SELECT * FROM banners ORDER BY id').all().map(serializeBanner),shop:getSettings('shop'),payment:getSettings('payment'),loyalty:getSettings('loyalty'),delivery:getSettings('delivery'),texts:getSettings('texts'),referral:getSettings('referral')
   });
   async function body(req,maxSize=/^\/api\/(?:products|banners|images)(?:\/\d+)?$/.test(req.url?.split('?')[0])?750000:65536) {
     if(!req.headers['content-type']?.startsWith('application/json')) fail(415,'Ожидается JSON.');
@@ -262,13 +262,19 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           return json(res,200,handle(payload));
         }
         if(path==='/api/storefront'&&method==='GET') {
-          const shop=getSettings('shop'), payment=getSettings('payment'), loyalty=getSettings('loyalty');
+          const shop=getSettings('shop'), payment=getSettings('payment'), loyalty=getSettings('loyalty'), delivery=getSettings('delivery');
           delete shop.managerTelegramId;
           delete shop.managerTelegramUsername;
-          const catalog=productImages.serializeAll(db.prepare(`SELECT p.id,p.name,p.sku,p.category,p.price,p.stock,p.image,p.description,p.short_description,p.card_badge,p.cashback_points,p.image_fit,p.flavors,p.flavor_details,${publicRatings}
+          const catalog=productImages.serializeAll(db.prepare(`SELECT p.id,p.name,p.sku,p.category,p.price,p.stock,p.views,p.image,p.description,p.short_description,p.card_badge,p.cashback_points,p.image_fit,p.flavors,p.flavor_details,${publicRatings}
             FROM products p WHERE p.active=1 AND p.visible=1 AND p.stock>0 AND p.deleted=0 ORDER BY p.sort_order,p.id DESC`).all(),true)
             .map(product=>serializeProductFlavors(product,{storefront:true})).filter(Boolean);
-          return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:loyalty.percent,loyalty,metro_delivery_fee:orderMetroDeliveryFee,payment,transfer_fee_per_item:payment.mode==='per_item'?payment.value:0,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog,banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
+          const purchased=new Map(db.prepare(`SELECT i.product_id,SUM(i.quantity) AS quantity
+            FROM orders o JOIN order_items i ON i.order_id=o.id
+            WHERE o.stock_managed=1 AND o.deleted=0 AND o.status='completed' GROUP BY i.product_id`).all()
+            .map(row=>[row.product_id,row.quantity]));
+          const popularProductIds=catalog.slice().sort((a,b)=>
+            (purchased.get(b.id)||0)-(purchased.get(a.id)||0) || b.views-a.views).map(product=>product.id);
+          return json(res,200,{shop,balance_spend_step:orderBalanceSpendStep,cashback_percent:loyalty.percent,loyalty,metro_delivery_fee:delivery.fee,delivery,popular_product_ids:popularProductIds,payment,transfer_fee_per_item:payment.mode==='per_item'?payment.value:0,metro_lines:orderMetroLines,categories:[...new Set([...getSettings('categories'),...catalog.map(p=>p.category)])].filter(Boolean),referral:getSettings('referral'),reviews:storefrontReviews.list({limit:100}).items,products:catalog.map(({views,...product})=>product),banners:db.prepare('SELECT * FROM banners WHERE active=1 ORDER BY id').all().map(serializeBanner)});
         }
         if(path==='/api/storefront/referrals'&&method==='POST')return json(res,200,referrals.view(await body(req)));
         if(path==='/api/storefront/reviews'&&method==='GET'){
@@ -562,6 +568,13 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           const percent=referralPercent(b.percent);
           const maxSpendPercent=num(b.maxSpendPercent,'Максимум списания',100);
           saveSettings('loyalty',{mode,percent,maxSpendPercent});
+          return json(res,200,{ok:true});
+        }
+        if(path==='/api/settings/delivery'&&method==='PATCH'){
+          const b=await body(req);
+          const fee=num(b.fee,'Цена доставки');
+          const freeFrom=b.freeFrom===null?null:num(b.freeFrom,'Бесплатно от');
+          saveSettings('delivery',{fee,addressFee:fee,freeFrom});
           return json(res,200,{ok:true});
         }
         if(path==='/api/settings/payment'&&method==='PATCH') {

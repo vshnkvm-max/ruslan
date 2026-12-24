@@ -1,3 +1,4 @@
+import { documentDay, documentParties } from './document-dates.js';
 import { adminIcon, animateAdmin, currency, escapeHtml as e, units } from './admin-report-view.js';
 import { createQuantitySheet } from './admin-quantity-sheet.js';
 
@@ -76,7 +77,8 @@ export function createDocumentSheet({api, data, afterChange}) {
         <button type="button" data-document-tab="payment" aria-pressed="false">Оплата</button>
       </div>`}
       <div class="document-pane" data-document-pane="details">
-      ${field(type.field,type.party,'maxlength="200" required')}
+      ${field(type.field,type.party,kind==='writeoff'?'maxlength="200" required':'maxlength="200"',documentParties[kind])}
+      ${kind==='writeoff'?'':field('document_date','Дата документа','type="date" required',documentDay())}
       ${kind==='purchase'&&suppliers.length?`<label>Из списка поставщиков<select id="supplier-choice"><option value="">Выбрать поставщика</option>${suppliers.map(({name,contact})=>`<option value="${e(name)}">${e(name)}${contact?' · '+e(contact):''}</option>`).join('')}</select></label>`:''}
       <section class="document-selection" aria-label="Строки документа">
         <div class="document-selection-heading"><h3>Товары</h3><button type="button" class="admin-secondary" data-show-picker>Добавить товары</button></div>
@@ -261,7 +263,7 @@ export function createDocumentSheet({api, data, afterChange}) {
       product_id:line.product.id,[purchase?'cost':'price']:line.unit,quantity:line.quantity,
       ...(line.variants?{flavors:line.variants.map(({name,quantity,markup})=>({name,quantity,...(purchase?{markup}:{})}))}:{})
     }));
-    return {kind,[type.field]:raw[type.field],comment:raw.comment,paid:Number(raw.paid||0),items,posted,request_key:draft.key};
+    return {kind,[type.field]:raw[type.field],comment:raw.comment,document_date:raw.document_date,paid:Number(raw.paid||0),items,posted,request_key:draft.key};
   }
   async function showDocument(kind,id) {
     if(busy||closing)return;
@@ -271,6 +273,10 @@ export function createDocumentSheet({api, data, afterChange}) {
       const doc=await api('document',{kind,id});
       if(current!==viewId||!sheet.open)return;
       content.innerHTML=`<p class="report-note">${e(doc.party)} · ${doc.posted?'Проведён':'Черновик'}</p>
+        ${kind==='writeoff'?'':`<form class="sheet-form" id="document-date-form" data-id="${id}" data-kind="${kind}">
+          ${field('document_date','Дата документа','type="date" required',doc.document_date??documentDay(doc.date))}
+          <button type="submit" class="admin-secondary">Сохранить дату</button>
+        </form>`}
         ${doc.comment?`<p class="report-note">${e(doc.comment)}</p>`:''}
         <ul class="document-preview">${doc.items.map(item=>`<li><div><strong>${e(item.name)}</strong>
           <small>${units(item.quantity)} шт. × ${currency(item.price??item.cost)}</small>
@@ -281,6 +287,12 @@ export function createDocumentSheet({api, data, afterChange}) {
         ${doc.posted?'':`<button class="admin-primary" data-post-draft="${id}" data-kind-name="${kind}">Провести документ</button>`}`;
     } catch(err) {if(current===viewId)showError(err.message);}
   }
+  content.addEventListener('submit',async event=>{
+    const form=event.target;
+    if(form.id!=='document-date-form')return;
+    event.preventDefault();
+    await submit('document-date',{kind:form.dataset.kind,id:Number(form.dataset.id),document_date:form.elements.document_date.value});
+  });
   sheet.addEventListener('close',()=>{
     if(sheet.open)return;
     entry.close();
@@ -346,6 +358,7 @@ export function createDocumentSheet({api, data, afterChange}) {
     }
   });
   sheet.addEventListener('submit',event=>{
+    if(event.target.id!=='sheet-form')return;
     event.preventDefault();
     const kind=draft.kind;
     if(draft.lines&&!draft.lines.size){showError('Добавьте товары в документ.');return;}

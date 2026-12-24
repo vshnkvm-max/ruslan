@@ -35,6 +35,9 @@ try {
  assert.equal(await page.locator('.revenue-card').count(),4);
  await page.locator('#statistics-month').fill('2024-02');
  assert.equal(await page.locator('.chart-point').count(),29);
+ assert.deepEqual(await page.locator('.chart-period-label').allTextContents(),Array.from({length:29},(_,i)=>String(i+1)));
+ await page.locator('.statistics-values summary').click();
+ assert.equal(await page.locator('.statistics-values tbody tr:visible').count(),29);
  await page.locator('[data-action=statistics-measure][data-value=profit]').click();
  assert.equal(await page.locator('[data-value=profit]').getAttribute('aria-pressed'),'true');
  await page.reload();await page.locator('.statistics-group').first().waitFor();

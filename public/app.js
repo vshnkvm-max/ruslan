@@ -1,3 +1,6 @@
+import { enableReviewPhotoViewer } from './review-photo.js';
+import { documentDay, documentParties, documentTimestamp } from './document-dates.js';
+import { deliveryDefaults } from './checkout-delivery.js';
 import { loyaltyDefaults, orderCashback } from './checkout-loyalty.js';
 import { paymentDefaults } from './checkout-payment.js';
 import { inventoryReport, periods, reportToday } from './admin-report.js';
@@ -311,7 +314,7 @@ function renderMain(){
  const main=$('#main-content');
  main.dataset.page=state.page;
  main.innerHTML=catalog&&!route.table?renderCatalog(state.data,route,{...mobileCatalog,filter:state.filter,sort:state.productSort},catalogHelpers,
-  productActionsButton()+button('product-sort-menu','Сортировка','down','secondary tg-catalog-sort')):(renderers[state.page]||renderProducts)();
+  productActionsButton()+button('product-sort-menu','Сортировка','down','secondary tg-catalog-sort','aria-haspopup="dialog"')):(renderers[state.page]||renderProducts)();
  if(state.page==='products')updateProductSelection();
  if(state.page==='customers')updateMobileCustomerSelection();
  if(catalog&&route.table)main.insertAdjacentHTML('afterbegin','<div class="tg-catalog-return"><a class="tg-catalog-back" href="#products">'+icon('back')+'К категориям</a></div>');
@@ -430,7 +433,7 @@ function renderProducts(){
    <button class="icon-button" data-action="manage-categories" aria-label="Управление категориями">${icon('settings')}</button>
    <button class="category-add icon-button" data-action="add-category" aria-label="Добавить категорию">${icon('plus')}</button>
   </div></div>
-  <div class="toolbar">${search('Поиск по товарам…')}<div class="toolbar-right catalog-toolbar-controls">${productStatusFilter()}${button('product-sort-menu','Сортировка','down','secondary catalog-sort-button')}${productActionsButton()}</div></div>
+  <div class="toolbar">${search('Поиск по товарам…')}<div class="toolbar-right catalog-toolbar-controls">${productStatusFilter()}${button('product-sort-menu','Сортировка','down','secondary catalog-sort-button','aria-haspopup="dialog"')}${productActionsButton()}</div></div>
   <div class="table-scroll"><table class="products-table mobile-records">
    <thead><tr>
     <th class="check-cell" data-mobile-label="Выбрать все"><input type="checkbox" id="select-all" ${pag.rows.length?'':'disabled'} aria-label="Выбрать товары на странице"></th>
@@ -576,8 +579,8 @@ function renderOrders(){
 function operationRows(){
  const d=state.data,linked=new Set([...d.purchases,...(d.sales||[])].filter(p=>p.transaction_id).map(p=>'t'+p.transaction_id));
  return [
-  ...d.purchases.map(p=>({key:'p'+p.id,id:p.id,kind:'purchase',label:'Закупка',description:'Закупка #'+p.id,party:p.supplier,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:p.created_at,action:'purchase-open',source:'purchase'})),
-  ...(d.sales||[]).map(p=>({key:'s'+p.id,id:p.id,kind:'sale',label:'Продажа',description:'Продажа #'+p.id,party:p.customer,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:p.created_at,action:'sale-open',source:'sale'})),
+  ...d.purchases.map(p=>({key:'p'+p.id,id:p.id,kind:'purchase',label:'Закупка',description:'Закупка #'+p.id,party:p.supplier,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:documentTimestamp(p),document_date:p.document_date,action:'purchase-open',source:'purchase'})),
+  ...(d.sales||[]).map(p=>({key:'s'+p.id,id:p.id,kind:'sale',label:'Продажа',description:'Продажа #'+p.id,party:p.customer,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:documentTimestamp(p),document_date:p.document_date,action:'sale-open',source:'sale'})),
   ...(d.writeoffs||[]).map(p=>({key:'w'+p.id,id:p.id,kind:'writeoff',label:'Списание',description:'Списание #'+p.id,party:p.reason,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:p.created_at,action:'writeoff-open',source:'writeoff'})),
   ...d.orders.map(o=>({key:'o'+o.id,id:o.id,kind:'sale',label:'Продажа',description:'Продажа / заказ #'+o.id,party:o.customer_name,amount:orderPayable(o),status:statusLabels[o.status],created_at:o.created_at,action:'order-detail',source:'order'})),
   ...d.transactions.filter(t=>!String(t.id).startsWith('o')&&!linked.has(t.id)).map(t=>({key:t.id,id:Number(String(t.id).slice(1)),kind:['Продажа','Продажи'].includes(t.category)?'sale':t.category==='Списание'?'writeoff':'other',label:t.category==='Списание'?'Списание':['Продажа','Продажи'].includes(t.category)?'Продажа':'Операция',description:t.description,party:t.category,amount:t.amount,status:'Записано',created_at:t.created_at,action:'operation-detail',source:'transaction'}))
@@ -586,10 +589,18 @@ function operationRows(){
 function filteredOperations(){return filtered(operationRows(),['description','party','label','status']).filter(row=>state.filter==='all'||row.kind===state.filter);}
 function renderFinance(){
  const all=operationRows(),rows=filteredOperations(),pag=paginate(rows,'операций');
- return pageHeading('Операции',button('export','Экспорт','download','secondary'))+`<section class="panel operations-panel"><div class="panel-tabs-row">${tabs([['all','Все',all.length],['purchase','Закупки'],['sale','Продажи'],['writeoff','Списания'],['other','Прочее']])}</div><div class="toolbar">${search('Номер, поставщик или клиент')}</div><div class="table-scroll"><table class="operations-table mobile-records"><thead><tr><th>Дата</th><th>Документ</th><th>Тип</th><th>Поставщик / клиент</th><th>Статус</th><th class="align-right">Сумма</th><th>Действия</th></tr></thead><tbody>${pag.rows.map(row=>`<tr data-operation="${e(row.key)}"><td data-label="Дата">${dateTime(row.created_at)}</td><td data-label="Документ"><button class="text-button dark" data-action="${row.action}" data-id="${row.id}">${e(row.description)}</button></td><td data-label="Тип">${e(row.label)}</td><td data-label="Поставщик / клиент">${e(row.party)}</td><td data-label="Статус">${e(row.status)}</td><td class="align-right" data-label="Сумма"><strong>${money(row.amount)}</strong></td><td class="row-actions"><button class="icon-button" data-action="edit-operation" data-kind="${row.source}" data-id="${row.id}" aria-label="Изменить ${e(row.description)}">${icon('edit')}</button><button class="icon-button danger" data-action="delete-operation" data-kind="${row.source}" data-id="${row.id}" aria-label="Удалить ${e(row.description)}">${icon('trash')}</button></td></tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Операций пока нет','Создайте документ через «+», чтобы добавить операцию.')}</div>${rows.length?pag.footer:''}</section>`;
+ return pageHeading('Операции',button('export','Экспорт','download','secondary'))+`<section class="panel operations-panel"><div class="panel-tabs-row">${tabs([['all','Все',all.length],['purchase','Закупки'],['sale','Продажи'],['writeoff','Списания'],['other','Прочее']])}</div><div class="toolbar">${search('Номер, поставщик или клиент')}</div><div class="table-scroll"><table class="operations-table mobile-records"><thead><tr><th>Дата</th><th>Документ</th><th>Тип</th><th>Поставщик / клиент</th><th>Статус</th><th class="align-right">Сумма</th><th>Действия</th></tr></thead><tbody>${pag.rows.map(row=>`<tr data-operation="${e(row.key)}"><td data-label="Дата">${row.document_date?formatMeetingDate(row.document_date):dateTime(row.created_at)}</td><td data-label="Документ"><button class="text-button dark" data-action="${row.action}" data-id="${row.id}">${e(row.description)}</button></td><td data-label="Тип">${e(row.label)}</td><td data-label="Поставщик / клиент">${e(row.party)}</td><td data-label="Статус">${e(row.status)}</td><td class="align-right" data-label="Сумма"><strong>${money(row.amount)}</strong></td><td class="row-actions"><button class="icon-button" data-action="edit-operation" data-kind="${row.source}" data-id="${row.id}" aria-label="Изменить ${e(row.description)}">${icon('edit')}</button><button class="icon-button danger" data-action="delete-operation" data-kind="${row.source}" data-id="${row.id}" aria-label="Удалить ${e(row.description)}">${icon('trash')}</button></td></tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Операций пока нет','Создайте документ через «+», чтобы добавить операцию.')}</div>${rows.length?pag.footer:''}</section>`;
 }
 function operationModal(id){const t=state.data.transactions.find(row=>row.id==='t'+id);if(!t)return;openModal(t.description,'Запись операции',`<div class="detail-section"><p>${dateTime(t.created_at)}</p><p>${e(t.category)}</p><p>${t.type==='income'?'Поступление':'Расход'}: <strong>${money(t.amount)}</strong></p></div><div class="modal-footer"><button class="button primary" data-action="close-modal">Закрыть</button></div>`);}
-function adminReviewMedia(review){return review.media?.length?`<div class="admin-review-media">${review.media.map(file=>file.type==='video'?`<video ${adminMediaSource(file.url)} controls playsinline preload="none"></video>`:`<img ${adminMediaSource(file.url)} alt="Фото к отзыву" loading="lazy">`).join('')}</div>`:'';}
+enableReviewPhotoViewer();
+function adminReviewMedia(review){
+ if(!review.media?.length)return '';
+ return `<div class="admin-review-media">${review.media.map(file=>file.type==='video'
+  ? `<video ${adminMediaSource(file.url)} controls playsinline preload="none"></video>`
+  : `<button type="button" class="review-photo-thumb" data-review-photo aria-label="Увеличить фото к отзыву">
+      <img ${adminMediaSource(file.url)} alt="Фото к отзыву" loading="lazy">
+    </button>`).join('')}</div>`;
+}
 function renderReviews(){
  const all=state.data.reviews;const rows=filtered(all,['customer_name','product_name','text']).filter(r=>state.filter==='all'||r.status===state.filter);
  return pageHeading('Отзывы')+`<section class="panel"><div class="panel-tabs-row">${tabs([['all','Все отзывы',all.length],['pending','На модерации',all.filter(r=>r.status==='pending').length],['published','Опубликованные'],['hidden','Скрытые']])}</div><div class="toolbar">${search('Клиент, товар или текст отзыва…')}</div><div class="reviews-list">${rows.length?rows.map(r=>`<article class="review"><div class="review-top"><div class="person-cell"><span class="avatar color-${r.customer_id%4}">${e(r.customer_name.split(' ').map(n=>n[0]).join(''))}</span><div><strong>${e(r.customer_name)}</strong><small>${date(r.created_at)}</small></div></div>${badge(r.status)}</div><div class="stars" aria-label="${r.rating} из 5">${'★'.repeat(r.rating)}<span>${'★'.repeat(5-r.rating)}</span></div><p>${e(r.text)}</p>${adminReviewMedia(r)}<div class="review-bottom"><span>${icon('box')}${e(r.product_name)}</span><div>${r.status!=='published'?button('review-publish','Опубликовать','check','secondary',`data-id="${r.id}"`):''}${r.status!=='hidden'?button('review-hide','Скрыть','eye','ghost',`data-id="${r.id}"`):''}${button('review-delete','Удалить','trash','danger',`data-id="${r.id}"`)}</div></div></article>`).join(''):all.length?empty():empty('Отзывов пока нет','')}</div></section>`;
@@ -723,6 +734,21 @@ async function signInWithTelegram(){
  state.user=await api('/admin-miniapp/telegram-login',{method:'POST',body:{init_data:initData}});
  await refresh();
 }
+function renderDeliverySettings(delivery) {
+ return `<section class="panel settings-panel shop-settings-card">
+  <div class="section-heading"><h2>Доставка</h2></div>
+  <form id="delivery-settings-form">
+   <div class="form-grid">
+    <label>Цена доставки, ₽<input type="number" name="fee" min="0" max="100000000" step="1" value="${delivery.fee}" required></label>
+    <div><label>Бесплатно от, ₽<input type="number" name="freeFrom" min="0" max="100000000" step="1" value="${delivery.freeFrom??''}" aria-describedby="delivery-threshold-hint"></label>
+     <p class="field-hint" id="delivery-threshold-hint">Пустое поле отключает порог. Считается стоимость товаров до списания баллов.</p>
+    </div>
+   </div>
+   <p class="field-hint">После сохранения тариф применяется к доставке по метро и по адресу.</p>
+   ${settingsSaveButton()}
+  </form>
+ </section>`;
+}
 function renderContent(){
  const d=state.data,s=d.shop;
  const tabs=[['info','Информация о магазине'],['banners','Баннеры'],['texts','Тексты'],['loyalty','Лояльность']];
@@ -733,6 +759,7 @@ function renderContent(){
   content=`<div class="content-form-layout shop-settings-layout">
    ${renderTelegramSettings(s,d.orderNotifications)}
    ${renderPaymentSettings(d.payment||paymentDefaults)}
+   ${renderDeliverySettings(d.delivery||deliveryDefaults)}
   </div>`;
  }else if(state.contentTab==='texts')content=renderBotTexts(d.texts||{});
  else if(state.contentTab==='loyalty')content=renderLoyaltySettings(d.loyalty||loyaltyDefaults);
@@ -1031,7 +1058,7 @@ function purchaseModal(id,kind='purchase',editing=false){
  const locked=!documentEditing;
  purchaseDraft=saved
   ? {...saved,items:saved.items.map(item=>({...item,cost:kind==='sale'?item.price:item.cost})),posted:Boolean(saved.posted)}
-  : {[field]:'',posted:true,paid:0,comment:'',items:[],request_key:crypto.randomUUID()};
+  : {[field]:documentParties[kind]??'',posted:true,paid:0,comment:'',items:[],request_key:crypto.randomUUID()};
  if(documentEditing)for(const item of purchaseDraft.items)if(item.flavors)item.flavors=editableDocumentFlavors(item);
  openModal(saved?`${label} #${saved.id}`:`Создание документа / ${label.toLocaleLowerCase('ru')}`,'',`
   <div class="purchase-layout" data-document-kind="${kind}">
@@ -1043,13 +1070,16 @@ function purchaseModal(id,kind='purchase',editing=false){
     <div class="purchase-actions">
      ${locked?`<span class="badge published">Документ проведён</span><button type="button" class="button primary" data-action="edit-document" data-id="${saved.id}" data-kind="${kind}">Изменить документ</button>`:'<button type="submit" class="button primary">Сохранить</button>'}
      <button type="button" class="button secondary" data-action="purchase-print">Печать</button>
-     <span class="muted">${saved?dateTime(saved.created_at):'Новый документ'}</span>
+     <span class="muted">${saved?.document_date?formatMeetingDate(saved.document_date):saved?dateTime(saved.created_at):'Новый документ'}</span>
      ${writeoff?'<div class="form-error" role="alert"></div>':''}
     </div>
     <label class="purchase-posted"><input type="checkbox" name="posted" ${purchaseDraft.posted?'checked':''} ${locked?'disabled':''}> Документ проведён</label>
     <div class="purchase-body">
      <h2>${label}${saved?' #'+saved.id:''}</h2>
-     <label>${party}<input name="${field}" required maxlength="200" placeholder="${placeholder}" value="${e(purchaseDraft[field])}" ${locked?'readonly':''}></label>
+     <div class="document-header-fields">
+      <label>${party}<input name="${field}" ${writeoff?'required':''} maxlength="200" placeholder="${e(documentParties[kind]??placeholder)}" value="${e(purchaseDraft[field])}" ${locked?'readonly':''}></label>
+      ${writeoff?'':`<label>Дата документа<input type="date" name="document_date" value="${e(saved?.document_date??documentDay(saved?.created_at))}" ${locked?'readonly':'required'}></label>`}
+     </div>
      ${writeoff?'':`<div class="purchase-tabs" role="tablist" aria-label="${label}">
       <button type="button" role="tab" aria-selected="true" data-action="purchase-tab" data-value="items" id="purchase-tab-items" aria-controls="purchase-items-panel">Товары</button>
       <button type="button" role="tab" aria-selected="false" data-action="purchase-tab" data-value="payment" id="purchase-tab-payment" aria-controls="purchase-payment-panel">Счета и оплата</button>
@@ -1180,7 +1210,7 @@ function exportData(){
  let rows,headers;
  if(state.page==='customers'){headers=['ID','Имя','Телефон','Username','Баланс, ₽','Заказы','Сумма заказов без отменённых','Покупки','Последний заказ','Статус'];rows=customerRows().map(c=>[c.id,c.name,c.phone,c.username,c.balance??0,c.orders_count,c.order_total,c.spent,c.last_order||'',c.banned?'banned':c.status]);}
  else if(state.page==='orders'){headers=['Заказ','Клиент','Стоимость товаров','Рублями','К оплате','Статус','Дата','Доставка','Оплата','Комиссия за перевод'];rows=filtered(state.data.orders,['id','customer_name','username','delivery']).filter(o=>state.filter==='all'||state.filter===o.status).map(o=>[o.id,o.customer_name,o.total,o.balance_spent||0,orderPayable(o),statusLabels[o.status],o.created_at,o.delivery_fee||0,orderPayment(o),o.transfer_fee||0]);}
- else if(state.page==='finance'){headers=['Дата','Документ','Тип','Поставщик / клиент','Статус','Сумма'];rows=filteredOperations().map(row=>[row.created_at,row.description,row.label,row.party,row.status,row.amount]);}
+ else if(state.page==='finance'){headers=['Дата','Документ','Тип','Поставщик / клиент','Статус','Сумма'];rows=filteredOperations().map(row=>[row.document_date??row.created_at,row.description,row.label,row.party,row.status,row.amount]);}
  else {headers=['Название','Категория','Цена','Закупка','Остаток','В архиве'];rows=filtered(state.data.products,['name','category']).filter(p=>(state.category==='all'||p.category===state.category)&&(state.filter==='archived'?!p.active:Boolean(p.active)&&(state.filter==='all'||state.filter==='active'||(state.filter==='low'?p.stock>0&&p.stock<10:state.filter==='out'?p.stock===0:false)))).map(p=>[p.name,p.category,p.price,p.cost,p.stock,!p.active]);}
  const csv='\uFEFF'+[headers,...rows].map(row=>row.map(v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}).join(';')).join('\r\n');
  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));const a=document.createElement('a');a.href=url;a.download=`export-${state.page}-${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Экспорт загружен');
@@ -1585,6 +1615,9 @@ document.addEventListener('submit',async event=>{
    await refresh();purchaseModal(saved.id,kind);toast(payload.posted?'Документ проведён':'Черновик сохранён');
   }
   else if(form.id==='transaction-form'){b.amount=Number(b.amount);await mutate(form.dataset.id?`/transactions/${form.dataset.id}`:'/transactions',b,form.dataset.id?'PATCH':'POST','Операция сохранена');closeModal();}
+  else if(form.id==='delivery-settings-form'){
+   await mutate('/settings/delivery',{fee:Number(b.fee),freeFrom:b.freeFrom===''?null:Number(b.freeFrom)});
+  }
   else if(form.id==='shop-form')await mutate('/settings/shop',b);
   else if(form.id==='payment-settings-form'){
    const transfer=fd.has('transfer'), raw=b.value.trim();
