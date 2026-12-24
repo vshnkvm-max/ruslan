@@ -1528,6 +1528,26 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
 .statistics-values table { max-width: 100%; }
 .statistics-values tbody th { font-weight: normal; }
 .statistics-values td { text-align: right; font-variant-numeric: tabular-nums; }
+.broadcast-panel { padding: clamp(12px, 2vw, 22px); }
+.broadcast-hint { color: var(--muted); line-height: 1.5; margin: 0 0 12px; }
+.broadcast-list { list-style: none; margin: 0; padding: 0; }
+.broadcast-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(155px, 24%);
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.broadcast-record small { display: block; color: var(--muted); margin-block: 4px; }
+.broadcast-record p { white-space: pre-wrap; margin: 4px 0; }
+.broadcast-drawer input[type="file"] { width: 100%; }
+.broadcast-drawer .broadcast-confirm { display: flex; align-items: flex-start; gap: 8px; }
+.broadcast-drawer .broadcast-confirm input { flex: none; margin: 2px 0; }
+@media (max-width: 760px) {
+  .broadcast-record { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .broadcast-drawer .modal { max-height: 92dvh; }
+}
 .revenue-statistics .revenue-card strong,
 .embedded-admin .revenue-statistics .revenue-card strong {
   font-size: clamp(15px, 2.2vw, 21px);

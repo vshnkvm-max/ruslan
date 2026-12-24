@@ -132,7 +132,7 @@ async function readPhoto(file,compact=false) {
   return result;
  } finally {bitmap.close();}
 }
-const nav=[['statistics','chart','Статистика'],['products','box','Товары'],['customers','users','Клиенты'],['orders','bag','Заказы'],['finance','wallet','Операции'],['reviews','star','Отзывы'],['referrals','gift','Реферальная программа'],['content','settings','Редактирование']];
+const nav=[['statistics','chart','Статистика'],['products','box','Товары'],['customers','users','Клиенты'],['orders','bag','Заказы'],['finance','wallet','Операции'],['reviews','star','Отзывы'],['broadcasts','bell','Рассылки'],['referrals','gift','Реферальная программа'],['content','settings','Редактирование']];
 const orderGross=order=>order.total+(order.delivery_fee||0)+(order.transfer_fee||0);
 const orderPayable=order=>orderGross(order)-(order.balance_spent||0);
 const orderPayment=order=>order.payment_method==='transfer'?'Перевод':'Наличные';
@@ -313,7 +313,7 @@ function paginate(rows,unit='записей',size=10) {
  return {rows:rows.slice((state.pageNumber-1)*size,state.pageNumber*size),footer:`<div class="table-footer"><span>${rows.length?`${(state.pageNumber-1)*size+1}–${Math.min(state.pageNumber*size,rows.length)} из ${rows.length}`:'0'} ${unit}</span><div class="pagination"><button class="icon-button" data-action="page-prev" ${state.pageNumber<=1?'disabled':''} aria-label="Предыдущая страница">${icon('chevron','rotate')}</button>${Array.from(new Set([1,...Array.from({length:5},(_,i)=>state.pageNumber+i-2).filter(n=>n>=1&&n<=total),total])).sort((a,b)=>a-b).map((n,i,list)=>`${i&&n-list[i-1]>1?'<span class="pagination-gap">…</span>':''}<button class="page-button ${state.pageNumber===n?'active':''}" data-action="page" data-value="${n}" ${state.pageNumber===n?'aria-current="page"':''}>${n}</button>`).join('')}<button class="icon-button" data-action="page-next" ${state.pageNumber>=total?'disabled':''} aria-label="Следующая страница">${icon('chevron')}</button></div></div>`};
 }
 function renderMain(){
- const renderers={statistics:renderStatistics,products:renderProducts,customers:renderCustomers,orders:renderOrders,finance:renderFinance,reviews:renderReviews,referrals:renderReferrals,content:renderContent};
+ const renderers={statistics:renderStatistics,products:renderProducts,customers:renderCustomers,orders:renderOrders,finance:renderFinance,reviews:renderReviews,broadcasts:renderBroadcasts,referrals:renderReferrals,content:renderContent};
  const catalog=state.page==='products'&&embeddedPhone?.matches;
  const route=catalogRoute(location.hash);
  const main=$('#main-content');
@@ -322,6 +322,7 @@ function renderMain(){
   {sort:productSortButton(),actions:productActionsButton()}):(renderers[state.page]||renderProducts)();
  if(state.page==='products')updateProductSelection();
  if(state.page==='customers')updateMobileCustomerSelection();
+ if(state.page==='broadcasts')void loadBroadcasts();
  if(catalog&&route.table)main.insertAdjacentHTML('afterbegin','<div class="tg-catalog-return"><a class="tg-catalog-back" href="#products">'+icon('back')+'К категориям</a></div>');
  $('#main-content').classList.toggle('page-arrival',lastRenderedPage!==state.page);lastRenderedPage=state.page;
 }
@@ -742,6 +743,70 @@ async function signInWithTelegram(){
  state.user=await api('/admin-miniapp/telegram-login',{method:'POST',body:{init_data:initData}});
  await refresh();
 }
+const broadcastAudiences={all:'Все подписчики',purchased:'С выполненными заказами',new:'Без выполненных заказов'};
+let broadcastSnapshot;
+
+function renderBroadcasts(){
+ return pageHeading('Рассылки',button('reload-broadcasts','Обновить','clock','secondary')+
+  button('new-broadcast','Новая рассылка','plus','primary','disabled'))+`
+  <section class="panel broadcast-panel">
+   <p class="broadcast-hint">Клиенты подписываются командой <code>/subscribe</code> в боте витрины. Отписаться можно через <code>/unsubscribe</code>.</p>
+   <p class="broadcast-hint" id="broadcast-status" role="status">Загружаем рассылки…</p>
+   <div id="broadcast-list"></div>
+  </section>`;
+}
+async function loadBroadcasts(){
+ const list=$('#broadcast-list');
+ if(!list||list.dataset.loading)return;
+ list.dataset.loading='true';
+ try {
+  const data=await api('/broadcasts');
+  if(!list.isConnected)return;
+  broadcastSnapshot=data;
+  $('[data-action="new-broadcast"]').disabled=!data.ready||!data.counts.all;
+  $('#broadcast-status').textContent=data.ready
+   ? `Подписчиков: ${data.counts.all}`
+   : 'Бот витрины пока не получает команды. Проверьте BOT_TOKEN и обработку getUpdates.';
+  list.innerHTML=data.campaigns.length?`<ol class="broadcast-list">
+   ${data.campaigns.map(c=>`<li class="broadcast-record">
+    <div><small>№ ${c.id} · ${dateTime(c.created_at)} · ${e(broadcastAudiences[c.audience])}</small>
+     ${c.title?`<strong>${e(c.title)}</strong>`:''}<p>${e(c.body)}</p>${c.has_image?'<small>С фотографией</small>':''}</div>
+    <div><span class="badge ${c.pending?'pending':'published'}">${c.pending?(c.current_bot?'В очереди':'Ожидает прежнего бота'):'Завершена'}</span>
+     <small>Отправлено: ${c.sent} из ${c.total}${c.pending?` · ждут: ${c.pending}`:''}</small>
+     ${c.failed||c.skipped||c.unknown?`<small>Ошибки: ${c.failed} · пропущено: ${c.skipped} · без подтверждения: ${c.unknown}</small>`:''}</div>
+   </li>`).join('')}</ol>`:empty('Рассылок пока нет','');
+ } catch(error) {
+  if(list.isConnected)$('#broadcast-status').textContent=error.message;
+ } finally {delete list.dataset.loading;}
+}
+function openBroadcast(){
+ const data=broadcastSnapshot;
+ if(!data?.ready||!data.counts.all)return;
+ openModal('Новая рассылка','',`<form id="broadcast-form">
+  <input type="hidden" name="request_key" value="${crypto.randomUUID()}">
+  <label>Аудитория<select name="audience">${Object.entries(broadcastAudiences).map(([key,label])=>
+   `<option value="${key}" ${data.counts[key]?'':'disabled'}>${e(label)} · ${data.counts[key]}</option>`).join('')}</select></label>
+  <label>Фото <span class="muted">(необязательно)</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+  <p class="field-hint">JPG, PNG или WebP до 5 МБ. Telegram ограничивает длину подписи к фото.</p>
+  <label>Заголовок <span class="muted">(необязательно)</span><input name="title" maxlength="256"></label>
+  <label>Текст сообщения<textarea name="body" maxlength="4096" rows="6" required></textarea></label>
+  <p class="field-hint" data-broadcast-count>0 из ${data.limits.text} символов с учётом заголовка</p>
+  <label class="broadcast-confirm"><input type="checkbox" required> Подтверждаю отправку выбранной аудитории</label>
+  ${formActions('Запустить рассылку')}
+ </form>`,false,'catalog-drawer broadcast-drawer');
+}
+function updateBroadcastCount(){
+ const form=$('#broadcast-form');
+ const title=form.elements.title.value.trim();
+ const length=form.elements.body.value.trim().length+(title?title.length+2:0);
+ const limit=broadcastSnapshot.limits[form.elements.photo.files.length?'photo':'text'];
+ $('[data-broadcast-count]',form).textContent=`${length} из ${limit} символов с учётом заголовка`;
+ form.elements.body.setCustomValidity(length>limit?'Сократите сообщение, чтобы оно уместилось в Telegram.':'');
+}
+document.addEventListener('input',event=>{if(event.target.form?.id==='broadcast-form')updateBroadcastCount();});
+document.addEventListener('change',event=>{
+ if(event.target.form?.id==='broadcast-form'&&event.target.name==='photo')updateBroadcastCount();
+});
 function renderDeliverySettings(delivery) {
  return `<section class="panel settings-panel shop-settings-card">
   <div class="section-heading"><h2>Доставка</h2></div>
@@ -1414,6 +1479,8 @@ document.addEventListener('click',async event=>{
   else if(action==='open-nav')setNavigation(true,el);
   else if(action==='close-nav')setNavigation(false);
   else if(action==='content-tab')location.hash=value==='info'?'content':`content?tab=${value}`;
+  else if(action==='reload-broadcasts')await loadBroadcasts();
+  else if(action==='new-broadcast')openBroadcast();
   else if(action==='export')exportData();
   else if(action==='copy'){await navigator.clipboard.writeText(value);toast('Скопировано');}
   else if(action==='notifications'){if(state.page==='orders'){state.filter='new';state.query='';state.pageNumber=1;renderMain();void syncOrderAlerts();}else{requestedFilter='new';location.hash='orders';}}
@@ -1572,6 +1639,15 @@ document.addEventListener('submit',async event=>{
    await mutate('/admin-miniapp/telegram-link',{password:b.password,unlink,init_data:adminTelegram()?.initData},'POST',unlink?'Вход через Telegram отключён':'Telegram привязан');
    closeModal();
   }
+  else if(form.id==='broadcast-form'){
+   if(b.photo.size>5*1024*1024)throw new Error('Выберите фото размером до 5 МБ.');
+   const image=b.photo.size?await readPhoto(b.photo,true):'';
+   if(!form.isConnected)return;
+   await api('/broadcasts',{method:'POST',body:{audience:b.audience,title:b.title,body:b.body,request_key:b.request_key,image}});
+   if(form.isConnected)closeModal();
+   void loadBroadcasts();
+   toast('Рассылка поставлена в очередь');
+  }
   else if(form.id==='loyalty-settings-form'){
    await mutate('/settings/loyalty',{mode:b.mode,percent:b.percent===undefined?(state.data.loyalty||loyaltyDefaults).percent:Number(b.percent),maxSpendPercent:Number(b.maxSpendPercent)});
   }
@@ -1699,4 +1775,5 @@ async function init(){
 document.addEventListener('click',event=>{if(event.target.closest('[data-action=reload]'))init();});
 document.addEventListener('visibilitychange',()=>void syncOrderAlerts());
 setInterval(syncOrderAlerts,8000);
+setInterval(()=>{if(!document.hidden&&state.page==='broadcasts')void loadBroadcasts();},8000);
 init();

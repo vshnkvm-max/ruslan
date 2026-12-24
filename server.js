@@ -71,7 +71,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   const referrals=createStorefrontReferrals(db,{botToken,fail,settings:()=>getSettings('referral'),botUsername:()=>getSettings('shop').botUsername||'gas_shop_vape_bot'});
   const orderPush=createOrderPush(db,{fail,send:pushSend});
   const storefrontBot=createStorefrontBot(db,{
-    token:botToken,settings:()=>getSettings('texts'),shop:()=>getSettings('shop'),fetchImpl:telegramFetch,
+    token:botToken,settings:()=>getSettings('texts'),shop:()=>getSettings('shop'),fetchImpl:telegramFetch,fail,validateImage:imageValue,
     canPoll:()=>botToken.split(':')[0]!==orderBotToken.split(':')[0] || !notifier.registrationEnabled
   });
   const storefrontOrders=createStorefrontOrders(db,{botToken,fail,referrals,enqueuePush:orderPush.enqueue,
@@ -359,6 +359,11 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
         const session=getAdminSession(req);
         if(!session) fail(401,'Войдите в аккаунт администратора.');
         if(method!=='GET'&&req.headers['x-csrf-token']!==session.csrf) fail(403,'Сессия запроса недействительна. Обновите страницу.');
+        if(path==='/api/broadcasts'&&method==='GET') return json(res,200,storefrontBot.broadcasts.list());
+        if(path==='/api/broadcasts'&&method==='POST'){
+          const result=storefrontBot.broadcasts.create(await body(req,750000));
+          return json(res,result.repeated?200:201,result);
+        }
         if(path==='/api/admin-miniapp/telegram-link'&&method==='POST'){
           const b=await body(req,24000);
           const user=b.unlink===true?null:telegramAdminUser(b.init_data);
