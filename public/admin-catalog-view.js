@@ -4,18 +4,34 @@ import { currency, escapeHtml as e, units } from './admin-report-view.js';
 const itemCount = new Intl.PluralRules('ru-RU');
 const countLabel = count => units(count)+' '+({one:'товар',few:'товара',many:'товаров'}[itemCount.select(count)]??'товара');
 const operationDate = new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short'});
+const manualOrder=(a,b)=>a.sort_order-b.sort_order||b.id-a.id;
+const nameOrder=(a,b)=>a.name.localeCompare(b.name,'ru');
+const priceOrder=(a,b)=>a.price-b.price;
+export const catalogSortModes=[
+  {id:'manual',label:'Ручной порядок',compare:manualOrder},
+  {id:'name',label:'Название · А–Я',compare:nameOrder},
+  {id:'name-desc',label:'Название · Я–А',compare:(a,b)=>nameOrder(b,a)},
+  {id:'price',label:'Цена · сначала дешевле',compare:priceOrder},
+  {id:'price-desc',label:'Цена · сначала дороже',compare:(a,b)=>priceOrder(b,a)}
+];
+
+export function sortCatalogProducts(products,mode) {
+  const sort=catalogSortModes.find(item=>item.id===mode)??catalogSortModes[0];
+  return products.sort((a,b)=>sort.compare(a,b)||manualOrder(a,b));
+}
 
 export function catalogRoute(hash) {
   const [page,query]=hash.replace(/^#/,'').split('?',2);
-  if(page!=='products')return {category:null,id:0,table:false};
+  if(page!=='products')return {category:null,id:0,table:false,all:false};
   const params=new URLSearchParams(query);
   const id=Number(params.get('item'));
-  return {category:params.get('category'),id:Number.isSafeInteger(id)&&id>0?id:0,table:params.get('view')==='table'};
+  return {category:params.get('category'),id:Number.isSafeInteger(id)&&id>0?id:0,table:params.get('view')==='table',all:params.get('view')==='all'};
 }
 
-export function catalogHref({category=null,id=0}={}) {
+export function catalogHref({category=null,all=false,id=0}={}) {
   const params=new URLSearchParams();
   if(category!==null)params.set('category',category);
+  if(all)params.set('view','all');
   if(id)params.set('item',id);
   return '#products'+(params.size?'?'+params:'');
 }
@@ -42,12 +58,18 @@ function productHistory(data,id) {
 export function renderCatalogResults(data,route,view,{icon,artwork,selection}) {
   const available=data.products.filter(product=>view.filter==='archived'?!product.active:product.active);
   const query=view.search.trim().toLocaleLowerCase('ru');
-  if(route.category===null&&!query&&view.filter!=='archived'){
+  if(route.category===null&&!route.all&&!query&&view.filter!=='archived'){
     const categories=new Map(data.categories.map(name=>[name,0]));
     for(const product of available)categories.set(product.category,(categories.get(product.category)??0)+1);
     // Keep an uncategorized group below the configured categories.
     const groups=[...categories].sort(([a],[b])=>Number(!a)-Number(!b));
-    return groups.length?`<ul class="tg-catalog-groups" aria-label="Категории товаров">${groups.map(([category,count])=>`
+    return groups.length?`<ul class="tg-catalog-groups" aria-label="Категории товаров">
+      ${available.length?`<li><a class="tg-catalog-row" href="${catalogHref({all:true})}">
+        <span class="tg-catalog-thumbnail">${icon('box')}</span>
+        <span class="tg-catalog-label"><strong>Все товары</strong><small>${countLabel(available.length)}</small></span>
+        ${icon('chevron','tg-catalog-chevron')}
+      </a></li>`:''}
+      ${groups.map(([category,count])=>`
       <li><a class="tg-catalog-row" href="${e(catalogHref({category}))}">
         <span class="tg-catalog-thumbnail">${icon('folder')}</span>
         <span class="tg-catalog-label"><strong>${e(categoryName(category))}</strong><small>${countLabel(count)}</small></span>
@@ -56,16 +78,15 @@ export function renderCatalogResults(data,route,view,{icon,artwork,selection}) {
   }
   const products=available.filter(product=>(route.category===null||product.category===route.category)&&
     (!query||[product.name,product.sku,product.category].some(value=>(value??'').toLocaleLowerCase('ru').includes(query))));
-  if(view.sort==='name')products.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
-  if(view.sort==='price')products.sort((a,b)=>a.price-b.price);
+  sortCatalogProducts(products,view.sort);
   if(!products.length){
-    const message=query?'По этому запросу ничего не найдено.':view.filter==='archived'?'В архиве пока пусто.':'В категории пока нет товаров.';
+    const message=query?'По этому запросу ничего не найдено.':view.filter==='archived'?'В архиве пока пусто.':route.category!==null?'В категории пока нет товаров.':'Товаров пока нет.';
     return `<p class="tg-catalog-empty">${message}</p>`;
   }
   const checkmark=`<span class="tg-catalog-check" aria-hidden="true">${icon('check')}</span>`;
   return `<label class="tg-select-all"><input type="checkbox" id="select-all">${checkmark}Выбрать все</label>
     <ul class="tg-catalog-products" aria-label="Товары">${products.map(product=>`
-    <li><label class="tg-select-row">${selection(product)}${checkmark}</label><a class="tg-catalog-row" href="${e(catalogHref({category:route.category,id:product.id}))}">
+    <li><label class="tg-select-row">${selection(product)}${checkmark}</label><a class="tg-catalog-row" href="${e(catalogHref({...route,id:product.id}))}">
       <span class="tg-catalog-thumbnail">${artwork(product.image)}</span>
       <span class="tg-catalog-label"><strong>${e(product.name)}</strong><small>${currency(product.price)}${!product.active?' · В архиве':!product.visible?' · Скрыт':''}</small></span>
       <span class="tg-catalog-stock ${product.stock?'':'out'}">${units(product.stock)} шт.</span>
@@ -160,15 +181,15 @@ export function renderCatalog(data,route,view,helpers,{sort,actions}) {
   const {icon}=helpers;
   const product=route.id&&data.products.find(item=>item.id===route.id);
   if(product)return `<section class="tg-product">
-    <div class="tg-catalog-top"><a class="tg-catalog-back" href="${e(catalogHref({category:route.category}))}">${icon('back')}Каталог</a></div>
+    <div class="tg-catalog-top"><a class="tg-catalog-back" href="${e(catalogHref({...route,id:0}))}">${icon('back')}Каталог</a></div>
     ${renderProductDetails(data,product,view,helpers)}
   </section>`;
   return `<section class="tg-catalog">
-    ${route.category!==null?`<a class="tg-catalog-back" href="#products">${icon('back')}Категории</a>`:''}
-    <h1 tabindex="-1">${route.category===null?'Товары':e(categoryName(route.category))}</h1>
+    ${route.category!==null||route.all?`<a class="tg-catalog-back" href="#products">${icon('back')}Категории</a>`:''}
+    <h1 tabindex="-1">${route.category!==null?e(categoryName(route.category)):route.all?'Все товары':'Товары'}</h1>
     <div class="tg-catalog-toolbar">
-      ${sort}
       <div class="tg-catalog-search">${icon('search')}<input type="search" id="tg-catalog-search" value="${e(view.search)}" placeholder="Поиск" aria-label="Поиск товаров"></div>
+      ${sort}
       <div class="tg-catalog-status" role="group" aria-label="Статус товаров">
         <button type="button" data-action="catalog-status" data-value="all" aria-pressed="${view.filter!=='archived'}">В работе</button>
         <button type="button" data-action="catalog-status" data-value="archived" aria-pressed="${view.filter==='archived'}">Архив</button>

@@ -899,7 +899,7 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
   .tg-catalog-back .icon { width: 17px; height: 17px; }
   .tg-catalog-toolbar {
     display: grid;
-    grid-template-columns: minmax(132px, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) max-content;
     gap: 8px;
     margin-bottom: 12px;
   }
@@ -1500,7 +1500,10 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
   [data-document-kind="writeoff"] .purchase-option-grid { grid-template-columns: minmax(0, 1fr) 88px; }
 }
 
-.catalog-sort-options { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 18px; }
+.catalog-sort-options { display: grid; gap: 6px; }
+.catalog-sort-options > button { justify-content: space-between; min-height: 42px; white-space: normal; text-align: start; }
+#product-sort-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+#product-sort-form h3 { margin: 0 0 10px; font-size: 15px; }
 .telegram-notification-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
 .telegram-notification-settings .field-hint { flex-basis: 100%; }
 .telegram-notification-settings a { color: var(--focus-ring); }

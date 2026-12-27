@@ -103,7 +103,12 @@ try {
  await adminMiniApp.getByLabel('Пароль',{exact:true}).fill('browser-test-password');
  await adminMiniApp.locator('#login-form button[type=submit]').click();
  await adminMiniApp.locator('.tg-catalog').waitFor();
- await adminMiniApp.getByRole('button',{name:'Сортировка',exact:true}).click();
+ const sortButton=adminMiniApp.getByRole('button',{name:'Сортировка',exact:true});
+ const searchBounds=await adminMiniApp.getByRole('searchbox',{name:'Поиск товаров'}).boundingBox();
+ assert.ok(searchBounds.x<(await sortButton.boundingBox()).x);
+ const sortLabel=await sortButton.locator('span').boundingBox();
+ assert.ok(sortLabel.x<(await sortButton.locator('svg').boundingBox()).x);
+ await sortButton.click();
  await adminMiniApp.getByRole('dialog',{name:'Сортировка товаров',exact:true}).waitFor();
  await adminMiniApp.getByRole('button',{name:'Закрыть',exact:true}).click();
  const adminNav=adminMiniApp.getByRole('navigation',{name:'Быстрые разделы'});

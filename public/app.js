@@ -5,7 +5,7 @@ import { loyaltyDefaults, orderCashback } from './checkout-loyalty.js';
 import { paymentDefaults } from './checkout-payment.js';
 import { inventoryReport, periods, reportToday } from './admin-report.js';
 import { statisticsChart } from './admin-report-view.js';
-import { catalogHref, catalogRoute, renderCatalog, renderCatalogResults, renderProductDetails, renderProductTab } from './admin-catalog-view.js';
+import { catalogHref, catalogRoute, catalogSortModes, sortCatalogProducts, renderCatalog, renderCatalogResults, renderProductDetails, renderProductTab } from './admin-catalog-view.js';
 import { readMiniappSession, saveMiniappSession } from './admin-miniapp-session.js';
 
 const $ = (selector, root=document) => root.querySelector(selector);
@@ -370,7 +370,9 @@ function productActionsButton() {
   Действия<span class="catalog-selection-count" hidden></span>${icon('down')}</button>`;
 }
 function productSortButton(){
- return button('product-sort-menu','Сортировка','down','secondary catalog-sort-button','aria-haspopup="dialog"');
+ const mode=catalogSortModes.find(item=>item.id===state.productSort)??catalogSortModes[0];
+ return `<button type="button" class="button secondary catalog-sort-button" data-action="product-sort-menu"
+  aria-haspopup="dialog" title="${e(mode.label)}"><span>Сортировка</span>${icon('down')}</button>`;
 }
 function productStatusFilter() {
  const options=[['all','Товары в работе'],['low','Заканчиваются'],['out','Нет в наличии'],['archived','Архив']];
@@ -400,16 +402,32 @@ function cashbackLabel(product) {
  const loyalty=state.data.loyalty||loyaltyDefaults;
  return money(orderCashback(loyalty,product.price,[{quantity:1,cashback_points:product.cashback_points??0}]));
 }
-const productSortItems=[['manual','По порядку'],['name','По названию'],['price','По цене']];
 function productSortModal(){
- const products=state.data.products.filter(p=>state.filter==='archived'?!p.active:p.active);
- openModal('Сортировка товаров','',`<div class="catalog-sort-options">${productSortItems.map(([mode,label])=>
-  `<button type="button" class="button ${state.productSort===mode?'primary':'secondary'}" data-action="product-sort" data-value="${mode}">${label}</button>`).join('')}</div>
+ const route=catalogRoute(location.hash);
+ const category=embeddedPhone?.matches&&!route.table?route.category:state.category==='all'?null:state.category;
+ const products=state.data.products.filter(p=>(category===null||p.category===category)&&
+  (state.filter==='archived'?!p.active:p.active)&&
+  (state.filter==='low'?p.stock>0&&p.stock<10:state.filter==='out'?p.stock===0:true));
+ openModal('Сортировка товаров','',`<div class="catalog-sort-options" role="group" aria-label="Порядок списка">${catalogSortModes.map(({id,label})=>
+  `<button type="button" class="button ${state.productSort===id?'primary':'secondary'}" data-action="product-sort" data-value="${id}"
+   aria-pressed="${state.productSort===id}">${label}${state.productSort===id?icon('check'):''}</button>`).join('')}</div>
   ${products.length?`<form id="product-sort-form">
+    <h3>Ручная позиция товара</h3>
     <label>Товар<select name="product_id">${products.map(p=>`<option value="${p.id}" data-sort-order="${p.sort_order}">${e(p.name)}</option>`).join('')}</select></label>
-    <label>Позиция в каталоге<input name="sort_order" type="number" min="0" max="1000000" step="1" value="${products[0].sort_order}" required></label>
+    <label>Позиция в каталоге<input name="sort_order" type="number" min="0" max="1000000" step="1" value="${products[0].sort_order}" required aria-describedby="catalog-position-hint"></label>
+    <p class="field-hint" id="catalog-position-hint">Чем меньше число, тем выше товар в ручном порядке.</p>
     ${formActions('Сохранить порядок')}
   </form>`:''}`);
+}
+function showSortedProducts(){
+ const route=catalogRoute(location.hash);
+ if(embeddedPhone?.matches&&!route.table&&!route.all&&route.category===null&&
+    !mobileCatalog.search.trim()&&state.filter!=='archived'&&state.data.products.some(product=>product.active)){
+  location.hash=catalogHref({all:true});
+  return;
+ }
+ renderMain();
+ $('.catalog-sort-button')?.focus({preventScroll:true});
 }
 function renderProductRow(p) {
  return `<tr data-product-row="${p.id}" class="catalog-table-row">
@@ -432,7 +450,7 @@ function renderProducts(){
  const rows=filtered(all,['name','category','sku']).filter(p=>
   (state.category==='all'||p.category===state.category)&&
   (state.filter==='low'?p.stock>0&&p.stock<10:state.filter==='out'?p.stock===0:true));
- rows.sort(state.productSort==='name'?(a,b)=>a.name.localeCompare(b.name,'ru'):state.productSort==='price'?(a,b)=>a.price-b.price:(a,b)=>a.sort_order-b.sort_order||b.id-a.id);
+ sortCatalogProducts(rows,state.productSort);
  const pag=paginate(rows,'товаров',30);
  return pageHeading('Товары',button('export','Экспорт','download','secondary')+button('add-product','Добавить товар'))+`
  <section class="panel catalog-panel">
@@ -1410,7 +1428,7 @@ document.addEventListener('click',async event=>{
   else if(action==='reset-customer-filters'){state.customerMinSpent=0;state.customerMinOrders=0;state.filter='all';state.query='';state.pageNumber=1;closeModal();renderMain();}
   else if(action==='product-category'){state.category=value;state.pageNumber=1;renderMain();}
   else if(action==='product-sort-menu')productSortModal();
-  else if(action==='product-sort'){state.productSort=value;state.pageNumber=1;closeModal();renderMain();}
+  else if(action==='product-sort'){state.productSort=value;state.pageNumber=1;closeModal();showSortedProducts();}
   else if(action==='add-category')openModal('Добавить категорию','',`<form id="category-form"><label>Название категории<input name="name" required maxlength="80"></label>${formActions('Добавить категорию')}</form>`);
   else if(action==='add-banner'||action==='edit-banner')bannerModal(id);
   else if(action==='order-detail')orderModal(id);
@@ -1646,9 +1664,13 @@ document.addEventListener('submit',async event=>{
   else if(form.id==='category-form'){await mutate('/categories',b,'POST','Категория добавлена');closeModal();}
   else if(form.id==='customer-balance-form')await saveCustomerBalance(form,b);
   else if(form.id==='product-sort-form'){
+   await api('/products/'+Number(b.product_id),{method:'PATCH',body:{sort_order:Number(b.sort_order)}});
    state.productSort='manual';
-   await mutate('/products/'+Number(b.product_id),{sort_order:Number(b.sort_order)});
+   state.pageNumber=1;
+   await refresh();
    closeModal();
+   showSortedProducts();
+   toast('Порядок товаров сохранён');
   }
   else if(form.id==='customer-form'){const id=form.dataset.id;await mutate(id?`/customers/${id}`:'/customers',b,id?'PATCH':'POST',id?'Клиент обновлён':'Клиент добавлен');closeModal();}
   else if(form.id==='customer-filters-form'){state.customerMinSpent=Number(b.minSpent);state.customerMinOrders=Number(b.minOrders);if(b.status)state.filter=b.status;state.pageNumber=1;closeModal();renderMain();}
@@ -1658,7 +1680,7 @@ document.addEventListener('submit',async event=>{
     await api('/products/bulk',{method:'PATCH',body:{ids,action:'delete'}});
     for(const id of ids)state.selected.delete(id);
     const route=catalogRoute(location.hash);
-    if(ids.includes(route.id))location.hash=catalogHref({category:route.category});
+    if(ids.includes(route.id))location.hash=catalogHref({...route,id:0});
    }else{
     for(const id of ids)await api(`/customers/${id}`,{method:'DELETE'});
     state.customerSelected.clear();
@@ -1722,11 +1744,11 @@ window.addEventListener('hashchange',event=>{
  if(embeddedAdmin){
   const before=catalogRoute(new URL(event.oldURL).hash);
   const after=catalogRoute(location.hash);
-  if(state.page!==nextPage||before.category!==after.category||before.table!==after.table)mobileCatalog.search='';
+  if(state.page!==nextPage||before.category!==after.category||before.table!==after.table||before.all!==after.all)mobileCatalog.search='';
   if(before.id!==after.id||before.category!==after.category){
    mobileCatalog.tab='options';mobileCatalog.photo=0;
   }
-  if(state.page!==nextPage||before.id!==after.id||before.category!==after.category)window.scrollTo(0,0);
+  if(state.page!==nextPage||before.id!==after.id||before.category!==after.category||before.all!==after.all)window.scrollTo(0,0);
  }
  state.page=nextPage;state.query='';state.category='all';
  if(!insideCatalog){state.filter=requestedFilter||'all';state.selected.clear();}
