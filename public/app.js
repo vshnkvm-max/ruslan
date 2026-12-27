@@ -29,7 +29,7 @@ if(embeddedAdmin){
  const telegramScript=document.createElement('script');
  telegramScript.src='https://telegram.org/js/telegram-web-app.js';
  telegramSdkReady=new Promise(resolve=>{
-  const timeout=setTimeout(resolve,2000);
+  const timeout=setTimeout(resolve,8000);
   const settled=()=>{clearTimeout(timeout);resolve();};
   telegramScript.addEventListener('error',settled,{once:true});
   telegramScript.addEventListener('load',()=>{
@@ -277,7 +277,7 @@ const badge=(status)=>`<span class="badge ${e(status)}"><i></i>${e(statusLabels[
 const empty=(text='Ничего не найдено',detail='Попробуйте изменить запрос или фильтры',action='')=>`<div class="empty">${icon('search')}<h3>${e(text)}</h3><p>${e(detail)}</p>${action}</div>`;
 const button=(action,label,ico='plus',cls='primary',extra='')=>`<button class="button ${cls}" data-action="${action}" ${extra}>${icon(ico)}<span>${label}</span></button>`;
 function renderLogin(error='') {
- $('#app').innerHTML=`<main class="login-layout"><section class="login-form-side"><div class="login-form-wrap"><div class="login-icon">${icon('lock')}</div><h1>Вход в панель</h1><form id="login-form"><label>Логин<input name="username" placeholder="Введите логин" autocomplete="username" required maxlength="80"></label><label>Пароль<div class="password-input"><input name="password" type="password" placeholder="Введите пароль" autocomplete="current-password" required maxlength="1024"><button type="button" class="icon-button" data-action="toggle-password" aria-label="Показать пароль">${icon('eye')}</button></div></label><div class="form-error" role="alert">${e(error)}</div><button type="submit" class="button primary login-submit">Войти в аккаунт ${icon('arrow')}</button></form>${embeddedAdmin&&adminTelegram()?.initData?`<button type="button" class="button secondary telegram-login-button" data-action="telegram-login">Войти через Telegram</button>`:''}<p class="login-note">Учётную запись выдаёт владелец магазина.</p></div></section></main>`;
+ $('#app').innerHTML=`<main class="login-layout"><section class="login-form-side"><div class="login-form-wrap"><div class="login-icon">${icon('lock')}</div><h1>Вход в панель</h1><form id="login-form"><label>Логин<input name="username" placeholder="Введите логин" autocomplete="username" required maxlength="80"></label><label>Пароль<div class="password-input"><input name="password" type="password" placeholder="Введите пароль" autocomplete="current-password" required maxlength="1024"><button type="button" class="icon-button" data-action="toggle-password" aria-label="Показать пароль">${icon('eye')}</button></div></label><div class="form-error" role="alert">${e(error)}</div><button type="submit" class="button primary login-submit">Войти в аккаунт ${icon('arrow')}</button></form><p class="login-note">Учётную запись выдаёт владелец магазина.</p></div></section></main>`;
 }
 function renderShell(){
  setNavigation(false);
@@ -1481,11 +1481,6 @@ document.addEventListener('click',async event=>{
   else if(action==='notifications'){if(state.page==='orders'){state.filter='new';state.query='';state.pageNumber=1;renderMain();void syncOrderAlerts();}else{requestedFilter='new';location.hash='orders';}}
   else if(action==='account')openModal('Ваш аккаунт',state.user.username,`<div class="account-options">
    <button class="danger" data-action="logout">${icon('logout')}Выйти из аккаунта${icon('chevron')}</button></div>`);
-  else if(action==='telegram-login'){
-   el.disabled=true;
-   try{await signInWithTelegram();}
-   catch(error){renderLogin(error.message);}
-  }
   else if(action==='telegram-manager-contact'){
    el.disabled=true;
    const telegram=adminTelegram();
