@@ -770,13 +770,13 @@ async function loadBroadcasts(){
   broadcastSnapshot=data;
   $('[data-action="new-broadcast"]').disabled=!data.ready&&!data.canTest;
   $('#broadcast-status').textContent=data.ready
-   ? `Подписчиков: ${data.counts.all}`
-   : 'Бот витрины пока не получает команды. Проверьте BOT_TOKEN и обработку getUpdates.';
+   ? data.counts.all?`Подписчиков: ${data.counts.all}`:'Подписчиков: 0. Для проверки отправьте /subscribe в личном чате с ботом витрины.'
+   : data.issue||'Бот витрины пока не получает команды подписки.';
   list.innerHTML=data.campaigns.length?`<ol class="broadcast-list">
    ${data.campaigns.map(c=>`<li class="broadcast-record">
     <div><small>№ ${c.id} · ${dateTime(c.created_at)} · ${e(broadcastAudiences[c.audience])}</small>
      ${c.title?`<strong>${e(c.title)}</strong>`:''}<p>${e(c.body)}</p>${c.has_image?'<small>С фотографией</small>':''}</div>
-    <div><span class="badge ${c.pending?'pending':'published'}">${c.pending?(c.current_bot?'В очереди':'Ожидает прежнего бота'):'Завершена'}</span>
+    <div><span class="badge ${c.pending?'pending':'published'}">${c.pending?(c.current_bot?(data.ready?'В очереди':'Отправка приостановлена'):'Ожидает прежнего бота'):'Завершена'}</span>
      <small>Отправлено: ${c.sent} из ${c.total}${c.pending?` · ждут: ${c.pending}`:''}</small>
      ${c.failed||c.skipped||c.unknown?`<small>Ошибки: ${c.failed} · пропущено: ${c.skipped} · без подтверждения: ${c.unknown}</small>`:''}</div>
    </li>`).join('')}</ol>`:empty('Рассылок пока нет','');

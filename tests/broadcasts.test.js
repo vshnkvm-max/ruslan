@@ -10,15 +10,17 @@ import { digest } from '../lib/auth.js';
 test('broadcasts require consent, keep delivery state and protect the admin endpoints', async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   const folder=mkdtempSync(join(tmpdir(),'shop-broadcasts-'));
-  let updates=[], nextPhotoStatus=429;
+  let updates=[], nextPhotoStatus=429, pollConflict=true;
   const messages=[];
   const {server,db,storefrontBot}=createApp({
     dbPath:join(folder,'shop.db'),botToken:'73:fake-storefront',orderBotToken:'74:fake-admin',
     telegramFetch:async (url,{body})=>{
       const method=url.split('/').at(-1);
       const payload=body instanceof FormData?Object.fromEntries(body):JSON.parse(body);
-      if(method==='getUpdates')return {ok:true,json:async()=>({ok:true,
-        result:updates.filter(update=>update.update_id>=payload.offset)})};
+      if(method==='getUpdates'){
+        if(pollConflict)return Response.json({ok:false,error_code:409,description:'secret upstream details'},{status:409});
+        return {ok:true,json:async()=>({ok:true,result:updates.filter(update=>update.update_id>=payload.offset)})};
+      }
       messages.push({method,payload});
       if(method==='sendPhoto'&&nextPhotoStatus){
         const code=nextPhotoStatus;nextPhotoStatus=0;
@@ -49,6 +51,14 @@ test('broadcasts require consent, keep delivery state and protect the admin endp
       VALUES (1,'completed','Самовывоз','','2026-01-03')`).run();
     await storefrontBot.tick();
     assert.equal((await request(undefined,false)).status,401);
+    const paused=(await request()).data;
+    assert.equal(paused.ready,false);
+    assert.match(paused.issue,/webhook/);
+    assert.doesNotMatch(paused.issue,/secret/);
+    pollConflict=false;
+    t.mock.timers.tick(10001);
+    await storefrontBot.tick();
+    assert.equal((await request()).data.issue,'');
     const preview={title:'Проверка',body:'Текст теста',chat_id:17};
     assert.equal((await request(preview,true,true,'/test')).status,403);
     db.prepare("UPDATE settings SET value=? WHERE key='shop'").run(JSON.stringify({managerTelegramId:'555'}));

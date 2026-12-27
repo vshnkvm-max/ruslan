@@ -6,7 +6,53 @@ import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { managerUsernames } from '../lib/order-bot-managers.js';
-import { telegramApiError, telegramFailure } from '../lib/telegram-errors.js';
+import { storefrontPollingIssue, telegramApiError, telegramFailure } from '../lib/telegram-errors.js';
+
+const databasePath = (dbPath,environment) => dbPath || environment.DB_PATH ||
+  (existsSync('/var/lib/gas-shop/shop.db') ? '/var/lib/gas-shop/shop.db' : resolve('.data/shop.db'));
+
+async function telegramResult(token,method,fetchImpl) {
+  const response = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, { method:'POST', signal:AbortSignal.timeout(10000) });
+  const data = await response.json();
+  if (!response.ok || !data.ok) throw telegramApiError(data.error_code || response.status);
+  return data.result;
+}
+
+export async function checkStorefrontBot({environment=process.env,dbPath,fetchImpl=fetch,write=console.log}={}) {
+  const token=environment.BOT_TOKEN||'';
+  if (!token) { write('ОШИБКА: BOT_TOKEN не задан. Рассылки отправляет бот витрины.'); return false; }
+  const botId=token.split(':')[0];
+  if (botId===environment.ORDER_BOT_TOKEN?.split(':')[0]) {
+    write('BOT_TOKEN и ORDER_BOT_TOKEN относятся к одному боту. Для витрины и админки используйте отдельных ботов.');
+  }
+  let healthy=true;
+  try {
+    const me=await telegramResult(token,'getMe',fetchImpl);
+    write('Бот витрины: '+(/^[a-z0-9_]{1,32}$/i.test(me?.username||'')?'@'+me.username:'подключение подтверждено'));
+    const webhook=await telegramResult(token,'getWebhookInfo',fetchImpl);
+    if (webhook?.url) {
+      write('ОШИБКА: webhook включён. Служба gas-shop не получает команды подписки через getUpdates.');
+      healthy=false;
+    } else write('Webhook выключен. Для getUpdates должен работать один процесс с этим токеном.');
+  } catch(error) { write('ОШИБКА: '+storefrontPollingIssue(error)); return false; }
+  const path=databasePath(dbPath,environment);
+  if (!existsSync(path)) { write('База не найдена. Укажите её через --db.'); return false; }
+  let db;
+  try {
+    db=new DatabaseSync(path,{readOnly:true});
+    const count=db.prepare('SELECT COUNT(*) AS n FROM broadcast_subscribers WHERE bot_id=?').get(botId).n;
+    write('Подписчиков этого бота: '+count+(count?'':'. Для проверки отправьте /subscribe в его личном чате.'));
+    const deliveries=db.prepare(`SELECT d.status,COUNT(*) AS n FROM broadcast_deliveries d
+      JOIN broadcasts b ON b.id=d.broadcast_id WHERE b.bot_id=? GROUP BY d.status`).all(botId);
+    const counts=Object.fromEntries(deliveries.map(row=>[row.status,row.n]));
+    write(`Рассылки: в очереди ${(counts.queued??0)+(counts.sending??0)}, отправлено ${counts.sent??0}, ошибок ${counts.failed??0}, без подтверждения ${counts.unknown??0}.`);
+    const waiting=db.prepare(`SELECT COUNT(*) AS n FROM broadcast_deliveries d JOIN broadcasts b ON d.broadcast_id=b.id
+      WHERE b.bot_id<>? AND d.status IN ('queued','sending')`).get(botId).n;
+    if (waiting) write('В очереди прежнего бота: '+waiting+'. Эти сообщения привязаны к прежнему аккаунту бота.');
+  } catch { write('Не удалось прочитать очередь рассылок. Проверьте путь к базе и версию приложения.'); healthy=false; }
+  finally { db?.close(); }
+  return healthy;
+}
 
 // Read-only diagnostics: no sendMessage, getUpdates, webhook changes or raw Telegram responses.
 export async function checkOrderBot({ environment = process.env, dbPath, fetchImpl = fetch, write = console.log } = {}) {
@@ -19,17 +65,12 @@ export async function checkOrderBot({ environment = process.env, dbPath, fetchIm
   if (token === environment.BOT_TOKEN) {
     write('ОШИБКА: ORDER_BOT_TOKEN совпадает с BOT_TOKEN. Для уведомлений нужен токен отдельного бота.'); healthy = false;
   }
-  async function call(method) {
-    const response = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', signal: AbortSignal.timeout(10000) });
-    const data = await response.json();
-    if (!response.ok || !data.ok) throw telegramApiError(data.error_code || response.status);
-    return data.result;
-  }
+  const call=method=>telegramResult(token,method,fetchImpl);
   try {
     const me = await call('getMe');
     write('Бот уведомлений: ' + (/^[a-z0-9_]{1,32}$/i.test(me?.username || '') ? '@' + me.username : 'подключение подтверждено'));
   } catch (error) { write('ОШИБКА: ' + telegramFailure(error, 'getMe')); return false; }
-  const path = dbPath || environment.DB_PATH || (existsSync('/var/lib/gas-shop/shop.db') ? '/var/lib/gas-shop/shop.db' : resolve('.data/shop.db'));
+  const path = databasePath(dbPath,environment);
   if (!existsSync(path)) { write('База не найдена. Укажите путь через --db; новая база не создавалась.'); return false; }
   let db;
   try {
@@ -77,10 +118,11 @@ function checkServiceEnvironment(environment) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { values } = parseArgs({ options: { 'env-file': { type: 'string' }, db: { type: 'string' } } });
+    const { values } = parseArgs({ options: { 'env-file': { type: 'string' }, db: { type: 'string' }, storefront: {type:'boolean'} } });
     const file = values['env-file'] || (existsSync('/etc/gas-shop.env') ? '/etc/gas-shop.env' : '');
     const environment = { ...process.env, ...(file ? parseEnv(readFileSync(file, 'utf8')) : {}) };
     checkServiceEnvironment(environment);
-    if (!await checkOrderBot({ environment, dbPath: values.db })) process.exitCode = 1;
+    const check=values.storefront?checkStorefrontBot:checkOrderBot;
+    if (!await check({ environment, dbPath: values.db })) process.exitCode = 1;
   } catch { console.error('Проверка не выполнена. Проверьте доступ к файлу настроек и параметры --env-file, --db. Значения токенов не выводились.'); process.exitCode = 1; }
 }

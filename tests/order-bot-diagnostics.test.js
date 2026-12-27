@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { openDatabase } from '../lib/database.js';
 import { createOrderNotifier } from '../lib/order-notifications.js';
 import { managerUsernames } from '../lib/order-bot-managers.js';
-import { checkOrderBot } from '../scripts/check-order-bot.js';
+import { checkOrderBot, checkStorefrontBot } from '../scripts/check-order-bot.js';
 
 const token = '123456:SECRET_NOT_FOR_OUTPUT';
 function fixture() {
@@ -58,6 +58,25 @@ test('doctor classifies an invalid token without logging upstream errors', async
   const output = [];
   const healthy = await checkOrderBot({ environment: { ORDER_BOT_TOKEN: token }, write: line => output.push(line), fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({ ok: false, error_code: 401, description: token }) }) });
   assert.equal(healthy, false); assert.match(output.join('\n'), /не принял токен/); assert.doesNotMatch(output.join('\n'), /SECRET_NOT_FOR_OUTPUT/);
+});
+
+test('storefront doctor checks the storefront token and reports webhook and subscriber counts', async () => {
+  const f=fixture(),output=[],methods=[];
+  try{
+    f.db.prepare('INSERT INTO broadcast_subscribers(bot_id,chat_id) VALUES (?,?)').run('123456',71);
+    const result=await checkStorefrontBot({environment:{BOT_TOKEN:token,ORDER_BOT_TOKEN:'other:ADMIN_SECRET'},dbPath:f.path,
+      write:line=>output.push(line),fetchImpl:async url=>{
+        assert.ok(url.includes(token));
+        const method=url.split('/').at(-1);methods.push(method);
+        return Response.json({ok:true,result:method==='getMe'?{username:'storefront_test_bot'}:{url:'https://example.test/SECRET_WEBHOOK'}});
+      }});
+    assert.equal(result,false);
+    assert.deepEqual(methods,['getMe','getWebhookInfo']);
+    assert.match(output.join('\n'),/@storefront_test_bot/);
+    assert.match(output.join('\n'),/webhook включён/);
+    assert.match(output.join('\n'),/Подписчиков этого бота: 1/);
+    assert.doesNotMatch(output.join('\n'),/SECRET|example\.test/);
+  }finally{f.close();}
 });
 
 test('doctor uses the manager set in the panel without requiring username registration', async () => {
