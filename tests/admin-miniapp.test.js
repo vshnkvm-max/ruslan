@@ -144,8 +144,9 @@ test('operators manage reserved orders and post variant stock documents once', a
   const messages=[];
   const orderBotId='1010000003';
   const orderBotToken=orderBotId+':test-notifications';
-  const {server,db,notifier}=createApp({dbPath:join(directory,'shop.db'),botToken:storefrontToken,orderBotToken,orderChatId:'76',
+  const {server,db,notifier}=createApp({dbPath:join(directory,'shop.db'),botToken:storefrontToken,orderBotToken,orderChatId:'',orderManagerUsernames:'',
     telegramFetch:async (url,options)=>{
+      if(url.endsWith('/getUpdates'))return Response.json({ok:true,result:[]});
       messages.push({url,body:JSON.parse(options.body)});
       return new Response(JSON.stringify({ok:true,result:{message_id:1}}));
     }});
@@ -253,6 +254,7 @@ test('admin Telegram binding requires a password and a fresh launch signed by th
   const {server,db}=createApp({dbPath:join(directory,'shop.db'),botToken:storefrontToken,orderBotToken,
     telegramFetch:async (url,options)=>{
       const method=url.split('/').at(-1);
+      if(method==='getUpdates')return Response.json({ok:true,result:[]});
       telegramCalls.push([method,JSON.parse(options.body)]);
       return Response.json(method==='getMe'?{ok:true,result:{username:'testadminbot'}}:{ok:false,error_code:403},{status:method==='getMe'?200:403});
     }});
