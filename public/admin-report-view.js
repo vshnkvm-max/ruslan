@@ -52,7 +52,7 @@ export function statisticsChart(values, labels, compact=false) {
   const line=values.map((value,index)=>`${index?'L':'M'}${x(index)},${y(value)}`).join(' ');
   const gridValues=flat?[0]:Array.from({length:5},(_,index)=>low+(high-low)/4*index);
   return `<div class="statistics-chart" tabindex="0" role="region" aria-label="График показателя за выбранный период">
-    <svg viewBox="0 0 ${width} ${height}" style="width:${width}px" aria-hidden="true">
+    <svg viewBox="0 0 ${width} ${height}" style="min-width:${width}px" aria-hidden="true">
      ${gridValues.map(value=>{
        const label=Math.abs(value)>=1000?compactNumbers.format(value):units(value);
        return `<line x1="${left}" x2="${left+plotWidth}" y1="${y(value)}" y2="${y(value)}" class="chart-grid"/><text x="${left-7}" y="${y(value)+4}" text-anchor="end">${label}</text>`;

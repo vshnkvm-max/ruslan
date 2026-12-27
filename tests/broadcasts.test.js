@@ -13,7 +13,7 @@ test('broadcasts require consent, keep delivery state and protect the admin endp
   let updates=[], nextPhotoStatus=429;
   const messages=[];
   const {server,db,storefrontBot}=createApp({
-    dbPath:join(folder,'shop.db'),botToken:'73:fake-storefront',orderBotToken:'',
+    dbPath:join(folder,'shop.db'),botToken:'73:fake-storefront',orderBotToken:'74:fake-admin',
     telegramFetch:async (url,{body})=>{
       const method=url.split('/').at(-1);
       const payload=body instanceof FormData?Object.fromEntries(body):JSON.parse(body);
@@ -34,10 +34,10 @@ test('broadcasts require consent, keep delivery state and protect the admin endp
     db.prepare('INSERT INTO sessions VALUES (?,1,?,?)').run(digest(cookie),'csrf',Date.now()+100000);
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const base=`http://127.0.0.1:${server.address().port}/api/broadcasts`;
-    const request=async (body,auth=true,csrf=true)=>{
+    const request=async (body,auth=true,csrf=true,path='')=>{
       const method=body?'POST':'GET';
       const headers={'Content-Type':'application/json',...(auth?{Cookie:'session='+cookie}:{}),...(csrf?{'X-CSRF-Token':'csrf'}:{})};
-      const response=await fetch(base,{method,headers,body:body?JSON.stringify(body):undefined});
+      const response=await fetch(base+path,{method,headers,body:body?JSON.stringify(body):undefined});
       return {status:response.status,data:await response.json()};
     };
     const command=(update_id,id,text,type='private')=>({update_id,message:{text,from:{id},chat:{id,type}}});
@@ -49,6 +49,16 @@ test('broadcasts require consent, keep delivery state and protect the admin endp
       VALUES (1,'completed','Самовывоз','','2026-01-03')`).run();
     await storefrontBot.tick();
     assert.equal((await request(undefined,false)).status,401);
+    const preview={title:'Проверка',body:'Текст теста',chat_id:17};
+    assert.equal((await request(preview,true,true,'/test')).status,403);
+    db.prepare("INSERT INTO admin_telegram_links VALUES (1,'74',555,'manager')").run();
+    assert.equal((await request()).data.canTest,true);
+    assert.equal((await request(preview,true,false,'/test')).status,403);
+    assert.equal((await request(preview,true,true,'/test')).status,200);
+    assert.equal(messages.at(-1).payload.chat_id,'555');
+    assert.match(messages.at(-1).payload.text,/Текст теста/);
+    assert.equal((await request(preview,true,true,'/test')).status,429);
+    assert.deepEqual((await request()).data.campaigns,[]);
     assert.deepEqual((await request()).data.counts,{all:3,purchased:1,new:2});
     const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0a0AAAAASUVORK5CYII=';
     const photo={audience:'purchased',request_key:randomUUID(),title:'<Заголовок>',body:'Фото к новости',image};

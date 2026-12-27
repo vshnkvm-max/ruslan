@@ -763,7 +763,7 @@ async function loadBroadcasts(){
   const data=await api('/broadcasts');
   if(!list.isConnected)return;
   broadcastSnapshot=data;
-  $('[data-action="new-broadcast"]').disabled=!data.ready||!data.counts.all;
+  $('[data-action="new-broadcast"]').disabled=!data.ready&&!data.canTest;
   $('#broadcast-status').textContent=data.ready
    ? `Подписчиков: ${data.counts.all}`
    : 'Бот витрины пока не получает команды. Проверьте BOT_TOKEN и обработку getUpdates.';
@@ -781,18 +781,26 @@ async function loadBroadcasts(){
 }
 function openBroadcast(){
  const data=broadcastSnapshot;
- if(!data?.ready||!data.counts.all)return;
+ if(!data||(!data.ready&&!data.canTest))return;
+ const live=data.ready&&data.counts.all>0;
  openModal('Новая рассылка','',`<form id="broadcast-form">
   <input type="hidden" name="request_key" value="${crypto.randomUUID()}">
-  <label>Аудитория<select name="audience">${Object.entries(broadcastAudiences).map(([key,label])=>
-   `<option value="${key}" ${data.counts[key]?'':'disabled'}>${e(label)} · ${data.counts[key]}</option>`).join('')}</select></label>
+  <p class="field-hint">Сообщение получат только подписчики бота витрины из выбранной аудитории.</p>
+  <label>Условие аудитории<select name="audience">${Object.entries(broadcastAudiences).map(([key,label])=>
+   `<option value="${key}" ${!live||data.counts[key]?'':'disabled'}>${e(label)} · ${data.counts[key]}</option>`).join('')}</select></label>
   <label>Фото <span class="muted">(необязательно)</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
   <p class="field-hint">JPG, PNG или WebP до 5 МБ. Telegram ограничивает длину подписи к фото.</p>
   <label>Заголовок <span class="muted">(необязательно)</span><input name="title" maxlength="256"></label>
   <label>Текст сообщения<textarea name="body" maxlength="4096" rows="6" required></textarea></label>
   <p class="field-hint" data-broadcast-count>0 из ${data.limits.text} символов с учётом заголовка</p>
-  <label class="broadcast-confirm"><input type="checkbox" required> Подтверждаю отправку выбранной аудитории</label>
-  ${formActions('Запустить рассылку')}
+  ${live?'<label class="broadcast-confirm"><input type="checkbox" required> Подтверждаю отправку выбранной аудитории</label>':''}
+  ${data.canTest?'':'<p class="field-hint">Привяжите свой аккаунт Telegram в админ-боте, чтобы получить тест.</p>'}
+  <p class="form-error" role="alert"></p>
+  <div class="modal-footer broadcast-footer">
+   <button type="button" class="button secondary" data-action="close-modal">Отмена</button>
+   <button type="submit" class="button secondary" value="test" formnovalidate ${data.canTest?'':'disabled'}>Тест администратору</button>
+   <button type="submit" class="button primary" value="launch" ${live?'':'disabled'}>Запустить рассылку</button>
+  </div>
  </form>`,false,'catalog-drawer broadcast-drawer');
 }
 function updateBroadcastCount(){
@@ -1628,7 +1636,7 @@ document.addEventListener('change',async event=>{
 });
 const $$=(selector,root=document)=>[...root.querySelectorAll(selector)];
 document.addEventListener('submit',async event=>{
- event.preventDefault();const form=event.target;const fd=new FormData(form);const b=Object.fromEntries(fd);const submit=$('[type=submit]',form);if(!submit||submit.disabled)return;submit.disabled=true;const submitHTML=submit.innerHTML;submit.textContent='Сохранение…';form.setAttribute('aria-busy','true');const errorNode=$('.form-error',form);if(errorNode)errorNode.textContent='';
+ event.preventDefault();const form=event.target;const fd=new FormData(form);const b=Object.fromEntries(fd);const submit=(form.id==='broadcast-form'&&event.submitter)||$('[type=submit]',form);if(!submit||submit.disabled||form.hasAttribute('aria-busy'))return;submit.disabled=true;const submitHTML=submit.innerHTML;submit.textContent='Сохранение…';form.setAttribute('aria-busy','true');const errorNode=$('.form-error',form);if(errorNode)errorNode.textContent='';
  try {
   if(form.id==='login-form'){
    if(embeddedAdmin&&fd.has('link_telegram')){b.link_telegram=true;b.init_data=adminTelegram()?.initData;}
@@ -1640,9 +1648,15 @@ document.addEventListener('submit',async event=>{
    closeModal();
   }
   else if(form.id==='broadcast-form'){
+   if(!form.elements.body.reportValidity())return;
    if(b.photo.size>5*1024*1024)throw new Error('Выберите фото размером до 5 МБ.');
    const image=b.photo.size?await readPhoto(b.photo,true):'';
    if(!form.isConnected)return;
+   if(submit.value==='test'){
+    await api('/broadcasts/test',{method:'POST',body:{title:b.title,body:b.body,image}});
+    toast('Тест отправлен в ваш чат с ботом витрины');
+    return;
+   }
    await api('/broadcasts',{method:'POST',body:{audience:b.audience,title:b.title,body:b.body,request_key:b.request_key,image}});
    if(form.isConnected)closeModal();
    void loadBroadcasts();

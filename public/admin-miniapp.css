@@ -683,7 +683,7 @@ body:has(.admin-sheet[open]) { overflow: hidden; }
 .entry-commit span { margin-left: 5px; }
 
 .statistics-chart { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
-.statistics-chart svg { max-width: none; }
+.statistics-chart svg { max-width: none; max-height: none; }
 .statistics-values { margin: 8px 0 14px; }
 .statistics-values summary { display: list-item; padding: 6px 0; cursor: pointer; color: var(--muted); }
 .statistics-values table { width: 100%; font-size: 13px; text-align: start; }

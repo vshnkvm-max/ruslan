@@ -9,23 +9,38 @@ body:has(dialog.review-photo-viewer[open]) { overflow: hidden; }
 .review-photo-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 dialog.review-photo-viewer {
   position: fixed;
-  inset: 0;
+  inset: auto 0 0;
   display: none;
   grid-template-rows: auto minmax(0, 1fr);
-  width: min(94vw, 880px);
-  height: min(88dvh, 900px);
+  width: min(100%, 840px);
+  height: min(84dvh, 880px);
   max-width: none;
   max-height: none;
-  margin: auto;
-  padding: 10px;
+  margin: 0 auto;
+  padding: 18px 12px max(12px, env(safe-area-inset-bottom));
   overflow: hidden;
   border: 1px solid #49414b;
-  border-radius: 16px;
-  background: #19161b;
+  border-radius: 22px 22px 0 0;
+  background: #211e24;
   color: #fff;
 }
-dialog.review-photo-viewer[open] { display: grid; }
-dialog.review-photo-viewer::backdrop { background: #120e16d9; }
+dialog.review-photo-viewer[open] { display: grid; animation: review-photo-slide .2s ease-out; }
+dialog.review-photo-viewer::backdrop {
+  background: #120e1677;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+dialog.review-photo-viewer::before {
+  content: '';
+  position: absolute;
+  inset: 8px 0 auto;
+  width: 36px;
+  height: 4px;
+  margin-inline: auto;
+  border-radius: 10px;
+  background: #8d8193;
+  pointer-events: none;
+}
 .review-photo-controls { display: flex; justify-content: flex-end; gap: 6px; padding-bottom: 8px; }
 .review-photo-controls button {
   min-height: 38px;
@@ -36,14 +51,28 @@ dialog.review-photo-viewer::backdrop { background: #120e16d9; }
   color: #fff;
 }
 .review-photo-stage {
+  position: relative;
   display: grid;
   place-items: center;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
+  border-radius: 12px;
+  touch-action: none;
 }
-.review-photo-stage img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.review-photo-stage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
 .review-photo-stage img:not([src]) { display: none; }
-.review-photo-stage p { font-size: 14px; }
-.is-enlarged .review-photo-stage { display: block; }
-.is-enlarged .review-photo-stage img { width: 200%; height: auto; max-width: none; max-height: none; }
+.review-photo-stage p { position: absolute; font-size: 14px; }
+.review-photo-stage.is-enlarged { cursor: grab; }
+.review-photo-stage.is-enlarged:active { cursor: grabbing; }
+@keyframes review-photo-slide { from { transform: translateY(28px); opacity: .8; } }
+@media (prefers-reduced-motion: reduce) {
+  dialog.review-photo-viewer[open] { animation: none; }
+}

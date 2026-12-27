@@ -359,7 +359,18 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
         const session=getAdminSession(req);
         if(!session) fail(401,'Войдите в аккаунт администратора.');
         if(method!=='GET'&&req.headers['x-csrf-token']!==session.csrf) fail(403,'Сессия запроса недействительна. Обновите страницу.');
-        if(path==='/api/broadcasts'&&method==='GET') return json(res,200,storefrontBot.broadcasts.list());
+        if(path==='/api/broadcasts'&&method==='GET'){
+          const canTest=Boolean(botToken&&adminTelegramStatus(session.admin_id).linked);
+          return json(res,200,{...storefrontBot.broadcasts.list(),canTest});
+        }
+        if(path==='/api/broadcasts/test'&&method==='POST'){
+          const input=await body(req,750000);
+          if(!findSession(session.token))fail(401,'Войдите в аккаунт администратора.');
+          const link=telegramLink(session.admin_id);
+          if(!adminBotId||link?.bot_id!==adminBotId)fail(403,'Привяжите свой Telegram через кнопку «Админка» в админ-боте.');
+          await storefrontBot.testBroadcast(link.telegram_id,input);
+          return json(res,200,{ok:true});
+        }
         if(path==='/api/broadcasts'&&method==='POST'){
           const result=storefrontBot.broadcasts.create(await body(req,750000));
           return json(res,result.repeated?200:201,result);

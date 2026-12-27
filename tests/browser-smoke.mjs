@@ -44,6 +44,10 @@ try {
  await page.locator('#statistics-month').fill('2024-02');
  assert.equal(await page.locator('.chart-point').count(),29);
  assert.deepEqual(await page.locator('.chart-period-label').allTextContents(),Array.from({length:29},(_,i)=>String(i+1)));
+ const wideChart=await page.locator('.statistics-chart').evaluate(el=>({
+  frame:el.clientWidth,chart:el.querySelector('svg').getBoundingClientRect().width
+ }));
+ assert.ok(Math.abs(wideChart.chart-wideChart.frame)<2);
  await page.locator('.statistics-values summary').click();
  assert.equal(await page.locator('.statistics-values tbody tr:visible').count(),29);
  await page.locator('[data-action=statistics-measure][data-value=profit]').click();
