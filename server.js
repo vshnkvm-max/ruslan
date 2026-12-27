@@ -21,6 +21,7 @@ import { loadStorefrontProfile, loadStorefrontBalance } from './lib/storefront-p
 import { createStorefrontReviews } from './lib/storefront-reviews.js';
 import { createReviewMedia } from './lib/review-media.js';
 import { createCustomerBalances } from './lib/customer-balances.js';
+import { importTelegramCustomers } from './lib/customer-import.js';
 import { createCustomerHistory } from './lib/customer-history.js';
 import { createAdminMiniapp } from './lib/admin-miniapp.js';
 
@@ -535,6 +536,11 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
             db.exec('COMMIT');
           }catch(error){db.exec('ROLLBACK');throw error;}
           return json(res,200,{ok:true});
+        }
+        if(path==='/api/customers/import'&&method==='POST'){
+          const {text}=await body(req,600000);
+          if(getAdminSession(req)?.token!==session.token)fail(401,'Войдите в аккаунт администратора.');
+          return json(res,200,importTelegramCustomers(db,text,fail));
         }
         if(path==='/api/customers'&&method==='POST') {const c=validateCustomer(await body(req));const result=db.prepare('INSERT INTO customers (name,username,phone,email,city,status,banned,joined,referral_code) VALUES (?,?,?,?,?,?,?,?,?)').run(...c,new Date().toISOString(),token().slice(0,12));return json(res,201,{id:Number(result.lastInsertRowid)});}
         if(path==='/api/products'&&method==='POST') {
