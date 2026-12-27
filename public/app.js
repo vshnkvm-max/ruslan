@@ -20,8 +20,8 @@ const embeddedPhone=embeddedAdmin?window.matchMedia('(max-width: 760px)'):null;
 let embeddedSession=embeddedAdmin?readMiniappSession():'';
 let telegramSdkReady;
 const adminTelegram=()=>window.Telegram?.WebApp;
-function setEmbeddedSession(value) {
- saveMiniappSession(value,embeddedSession);
+function setEmbeddedSession(value,remember=true) {
+ saveMiniappSession(remember?value:'',embeddedSession);
  embeddedSession=value;
 }
 if(embeddedAdmin){
@@ -213,7 +213,7 @@ async function api(path,options={}) {
    const error=new Error(data.error||`Ошибка HTTP ${res.status}`);error.status=res.status;throw error;
   }
   if(login){
-   setEmbeddedSession(data.session);
+   setEmbeddedSession(data.session,path!=='/admin-miniapp/telegram-login');
    return {username:data.username,csrf:data.csrf};
   }
   return data;
@@ -277,7 +277,7 @@ const badge=(status)=>`<span class="badge ${e(status)}"><i></i>${e(statusLabels[
 const empty=(text='Ничего не найдено',detail='Попробуйте изменить запрос или фильтры',action='')=>`<div class="empty">${icon('search')}<h3>${e(text)}</h3><p>${e(detail)}</p>${action}</div>`;
 const button=(action,label,ico='plus',cls='primary',extra='')=>`<button class="button ${cls}" data-action="${action}" ${extra}>${icon(ico)}<span>${label}</span></button>`;
 function renderLogin(error='') {
- $('#app').innerHTML=`<main class="login-layout"><section class="login-form-side"><div class="login-form-wrap"><div class="login-icon">${icon('lock')}</div><h1>Вход в панель</h1><form id="login-form"><label>Логин<input name="username" placeholder="Введите логин" autocomplete="username" required maxlength="80"></label><label>Пароль<div class="password-input"><input name="password" type="password" placeholder="Введите пароль" autocomplete="current-password" required maxlength="1024"><button type="button" class="icon-button" data-action="toggle-password" aria-label="Показать пароль">${icon('eye')}</button></div></label>${embeddedAdmin&&adminTelegram()?.initData?'<label class="telegram-link-choice"><input type="checkbox" name="link_telegram">Привязать этот аккаунт Telegram</label>':''}<div class="form-error" role="alert">${e(error)}</div><button type="submit" class="button primary login-submit">Войти в аккаунт ${icon('arrow')}</button></form>${embeddedAdmin&&adminTelegram()?.initData?`<button type="button" class="button secondary telegram-login-button" data-action="telegram-login">Войти через Telegram</button>`:''}<p class="login-note">Учётную запись выдаёт владелец магазина.</p></div></section></main>`;
+ $('#app').innerHTML=`<main class="login-layout"><section class="login-form-side"><div class="login-form-wrap"><div class="login-icon">${icon('lock')}</div><h1>Вход в панель</h1><form id="login-form"><label>Логин<input name="username" placeholder="Введите логин" autocomplete="username" required maxlength="80"></label><label>Пароль<div class="password-input"><input name="password" type="password" placeholder="Введите пароль" autocomplete="current-password" required maxlength="1024"><button type="button" class="icon-button" data-action="toggle-password" aria-label="Показать пароль">${icon('eye')}</button></div></label><div class="form-error" role="alert">${e(error)}</div><button type="submit" class="button primary login-submit">Войти в аккаунт ${icon('arrow')}</button></form>${embeddedAdmin&&adminTelegram()?.initData?`<button type="button" class="button secondary telegram-login-button" data-action="telegram-login">Войти через Telegram</button>`:''}<p class="login-note">Учётную запись выдаёт владелец магазина.</p></div></section></main>`;
 }
 function renderShell(){
  setNavigation(false);
@@ -684,14 +684,14 @@ function renderBotTexts(texts){
  </form>`;
 }
 function renderTelegramSettings(shop, notifications) {
- const canUseTelegram=embeddedAdmin&&adminTelegram()?.initData&&state.data.user.telegram?.linked;
+ const canUseTelegram=embeddedAdmin&&adminTelegram()?.initData&&state.data.user.telegram?.enabled;
  return `<section class="panel settings-panel shop-settings-card">
   <div class="section-heading"><h2>Настройки Telegram</h2></div>
   <form id="shop-form">
    <div class="form-grid">
     <label>Бот для ссылок на товары<input name="botUsername" maxlength="32" value="${e(shop.botUsername||'gas_shop_vape_bot')}" placeholder="Имя бота"></label>
     <div><label>Telegram ID менеджера<input name="managerTelegramId" inputmode="numeric" value="${e(shop.managerTelegramId)}" aria-describedby="manager-telegram-hint"></label>
-     <p class="field-hint" id="manager-telegram-hint">Для уведомлений откройте чат с админ-ботом и нажмите «Старт».</p>
+     <p class="field-hint" id="manager-telegram-hint">Этот ID даёт автовход через админ-бота. Для уведомлений нажмите «Старт» в чате с ним.</p>
     </div>
     <div><label>Username менеджера<input name="managerTelegramUsername" maxlength="33" value="${e(shop.managerTelegramUsername)}" placeholder="@username" aria-describedby="manager-username-hint"></label>
      <p class="field-hint" id="manager-username-hint">По этому имени покупатель откроет ваш чат с заготовкой сообщения о заказе.</p>
@@ -723,19 +723,6 @@ function renderLoyaltySettings(loyalty){
     ${settingsSaveButton()}
    </form>
   </section></div>`;
-}
-function telegramAccountModal(){
- const telegram=state.data.user.telegram;
- const action=telegram?.linked?'telegram-unlink-form':'telegram-link-form';
- const label=telegram?.linked?'Отвязать Telegram':'Привязать Telegram';
- const linked=telegram?.linked?`<p>Привязан аккаунт ${telegram.username?'@'+e(telegram.username):'Telegram'}.</p>`:'';
- let content=linked;
- if(telegram?.linked||embeddedAdmin&&telegram?.enabled&&adminTelegram()?.initData){
-  content+=`<form id="${action}"><label>Текущий пароль<input name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>${formActions(label)}</form>`;
- }else{
-  content+=`<p>${telegram?.enabled?'Откройте панель из меню админ-бота, чтобы привязать этот Telegram.':'Сначала подключите токен админ-бота в ORDER_BOT_TOKEN.'}</p>`;
- }
- openModal(label,state.user.username,content);
 }
 async function signInWithTelegram(){
  const initData=adminTelegram()?.initData;
@@ -794,7 +781,7 @@ function openBroadcast(){
   <label>Текст сообщения<textarea name="body" maxlength="4096" rows="6" required></textarea></label>
   <p class="field-hint" data-broadcast-count>0 из ${data.limits.text} символов с учётом заголовка</p>
   ${live?'<label class="broadcast-confirm"><input type="checkbox" required> Подтверждаю отправку выбранной аудитории</label>':''}
-  ${data.canTest?'':'<p class="field-hint">Привяжите свой аккаунт Telegram в админ-боте, чтобы получить тест.</p>'}
+  ${data.canTest?'':'<p class="field-hint">Укажите Telegram ID менеджера и подключите бота витрины, чтобы получить тест.</p>'}
   <p class="form-error" role="alert"></p>
   <div class="modal-footer broadcast-footer">
    <button type="button" class="button secondary" data-action="close-modal">Отмена</button>
@@ -1493,9 +1480,7 @@ document.addEventListener('click',async event=>{
   else if(action==='copy'){await navigator.clipboard.writeText(value);toast('Скопировано');}
   else if(action==='notifications'){if(state.page==='orders'){state.filter='new';state.query='';state.pageNumber=1;renderMain();void syncOrderAlerts();}else{requestedFilter='new';location.hash='orders';}}
   else if(action==='account')openModal('Ваш аккаунт',state.user.username,`<div class="account-options">
-   <button type="button" data-action="telegram-account">${icon('link')}${state.data.user.telegram?.linked?'Привязка Telegram':'Привязать Telegram'}${icon('chevron')}</button>
    <button class="danger" data-action="logout">${icon('logout')}Выйти из аккаунта${icon('chevron')}</button></div>`);
-  else if(action==='telegram-account')telegramAccountModal();
   else if(action==='telegram-login'){
    el.disabled=true;
    try{await signInWithTelegram();}
@@ -1639,13 +1624,7 @@ document.addEventListener('submit',async event=>{
  event.preventDefault();const form=event.target;const fd=new FormData(form);const b=Object.fromEntries(fd);const submit=(form.id==='broadcast-form'&&event.submitter)||$('[type=submit]',form);if(!submit||submit.disabled||form.hasAttribute('aria-busy'))return;submit.disabled=true;const submitHTML=submit.innerHTML;submit.textContent='Сохранение…';form.setAttribute('aria-busy','true');const errorNode=$('.form-error',form);if(errorNode)errorNode.textContent='';
  try {
   if(form.id==='login-form'){
-   if(embeddedAdmin&&fd.has('link_telegram')){b.link_telegram=true;b.init_data=adminTelegram()?.initData;}
    state.user=await api('/auth/login',{method:'POST',body:b});await refresh();
-  }
-  else if(['telegram-link-form','telegram-unlink-form'].includes(form.id)){
-   const unlink=form.id==='telegram-unlink-form';
-   await mutate('/admin-miniapp/telegram-link',{password:b.password,unlink,init_data:adminTelegram()?.initData},'POST',unlink?'Вход через Telegram отключён':'Telegram привязан');
-   closeModal();
   }
   else if(form.id==='broadcast-form'){
    if(!form.elements.body.reportValidity())return;
@@ -1654,7 +1633,7 @@ document.addEventListener('submit',async event=>{
    if(!form.isConnected)return;
    if(submit.value==='test'){
     await api('/broadcasts/test',{method:'POST',body:{title:b.title,body:b.body,image}});
-    toast('Тест отправлен в ваш чат с ботом витрины');
+    toast('Тест отправлен в чат менеджера с ботом витрины');
     return;
    }
    await api('/broadcasts',{method:'POST',body:{audience:b.audience,title:b.title,body:b.body,request_key:b.request_key,image}});
@@ -1779,7 +1758,7 @@ async function init(){
     if(!adminTelegram()?.initData)await telegramSdkReady;
     if(adminTelegram()?.initData){
      try{await signInWithTelegram();return;}
-     catch(telegramError){if(![403,503].includes(telegramError.status)){renderLogin(telegramError.message);return;}}
+     catch(telegramError){renderLogin(telegramError.message);return;}
     }
    }
    renderLogin();

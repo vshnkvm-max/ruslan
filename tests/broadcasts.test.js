@@ -51,7 +51,7 @@ test('broadcasts require consent, keep delivery state and protect the admin endp
     assert.equal((await request(undefined,false)).status,401);
     const preview={title:'Проверка',body:'Текст теста',chat_id:17};
     assert.equal((await request(preview,true,true,'/test')).status,403);
-    db.prepare("INSERT INTO admin_telegram_links VALUES (1,'74',555,'manager')").run();
+    db.prepare("UPDATE settings SET value=? WHERE key='shop'").run(JSON.stringify({managerTelegramId:'555'}));
     assert.equal((await request()).data.canTest,true);
     assert.equal((await request(preview,true,false,'/test')).status,403);
     assert.equal((await request(preview,true,true,'/test')).status,200);

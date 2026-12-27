@@ -52,8 +52,8 @@ function notice(text) {
   status.hidden=!text;
 }
 
-function rememberSession(value) {
-  saveMiniappSession(value,session);
+function rememberSession(value,remember=true) {
+  saveMiniappSession(remember?value:'',session);
   session=value;
 }
 
@@ -430,14 +430,19 @@ document.addEventListener('visibilitychange',()=>{
 telegram?.ready?.();
 telegram?.expand?.();
 try { telegram?.setHeaderColor?.('#101216'); } catch { /* Older clients use the document theme. */ }
-if(session){
-  $('#report-header-actions').hidden=false;
-  notice('Загрузка панели…');
-  void load();
-}else if(telegram?.initData){
-  void api('telegram-login',{init_data:telegram.initData}).then(result=>{
-    rememberSession(result.session);
+async function restoreSession(){
+  if(session){
     $('#report-header-actions').hidden=false;
-    void load();
-  }).catch(()=>showLogin());
-}else showLogin();
+    notice('Загрузка панели…');
+    await load();
+    if(session)return;
+  }
+  if(!telegram?.initData){showLogin();return;}
+  try{
+    const result=await api('telegram-login',{init_data:telegram.initData});
+    rememberSession(result.session,false);
+    $('#report-header-actions').hidden=false;
+    await load();
+  }catch(error){showLogin(error.message);}
+}
+void restoreSession();

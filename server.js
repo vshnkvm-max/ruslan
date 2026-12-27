@@ -117,38 +117,38 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     return cookie?findSession(digest(cookie)):null;
   };
   // Mini App sessions also work in Telegram Web's cross-site frame and stay separate from web cookies.
-  const miniappSessionKey=sessionToken=>digest('admin-miniapp:'+sessionToken);
+  const miniappSessionKey=sessionToken=>digest('admin-miniapp-v2:'+sessionToken);
+  const adminBotId = orderBotToken.split(':')[0];
+  const managerSessionKey=(sessionToken,shop)=>digest(`admin-miniapp-manager:${adminBotId}:${shop.managerTelegramId}:${shop.managerSessionVersion}:${sessionToken}`);
   const getMiniappSession=req=>{
     const bearer=/^Bearer ([a-f0-9]{64})$/i.exec(req.headers.authorization??'')?.[1];
-    return bearer?findSession(miniappSessionKey(bearer)):null;
+    if(!bearer)return null;
+    const passwordSession=findSession(miniappSessionKey(bearer));
+    if(passwordSession)return passwordSession;
+    const shop=getSettings('shop');
+    if(!adminBotId||!shop.managerTelegramId||!shop.managerSessionVersion)return null;
+    const current=findSession(managerSessionKey(bearer,shop));
+    return current&&current.admin_id===shop.managerAdminId?{...current,manager:true}:null;
   };
   const getAdminSession=req=>req.headers.authorization===undefined?getSession(req):getMiniappSession(req);
-  const adminBotId = orderBotToken.split(':')[0];
-  const telegramLink = adminId => db.prepare('SELECT bot_id,telegram_id,username FROM admin_telegram_links WHERE admin_id=?').get(adminId);
-  const adminTelegramStatus = adminId => {
-    const link = telegramLink(adminId);
-    return { enabled: Boolean(adminBotId), linked: Boolean(link && link.bot_id === adminBotId), username: link?.bot_id === adminBotId ? link.username : '' };
-  };
+  const managerIdOf=shop=>String(shop.managerTelegramId??'');
   function telegramAdminUser(initData) {
     if(!orderBotToken)fail(503,'Вход через Telegram требует подключения админ-бота (ORDER_BOT_TOKEN).');
     const user=verifiedTelegramUser(initData,orderBotToken,600);
     if(!user)fail(403,'Откройте админку из меню админ-бота заново.');
     return user;
   }
-  function bindTelegramAdmin(adminId,user,keepSession='') {
-    const previous=telegramLink(adminId);
-    const existing=db.prepare('SELECT admin_id FROM admin_telegram_links WHERE bot_id=? AND telegram_id=?').get(adminBotId,user.id);
-    if(existing && existing.admin_id!==adminId)fail(409,'Этот Telegram уже привязан к другому администратору.');
-    db.prepare(`INSERT INTO admin_telegram_links(admin_id,bot_id,telegram_id,username) VALUES (?,?,?,?)
-      ON CONFLICT(admin_id) DO UPDATE SET bot_id=excluded.bot_id,telegram_id=excluded.telegram_id,username=excluded.username`)
-      .run(adminId,adminBotId,user.id,user.username);
-    if(previous&&(previous.bot_id!==adminBotId||previous.telegram_id!==user.id)){
-      db.prepare('DELETE FROM sessions WHERE admin_id=? AND token<>?').run(adminId,keepSession);
-    }
+  function managerAdmin(shop) {
+    if(shop.managerAdminId)return db.prepare('SELECT id,username FROM admins WHERE id=?').get(shop.managerAdminId);
+    const legacy=db.prepare(`SELECT a.id,a.username FROM admin_telegram_links l JOIN admins a ON a.id=l.admin_id
+      WHERE l.bot_id=? AND l.telegram_id=?`).get(adminBotId,managerIdOf(shop));
+    if(legacy)return legacy;
+    const admins=db.prepare('SELECT id,username FROM admins LIMIT 2').all();
+    return admins.length===1?admins[0]:null;
   }
-  function createAdminSession(req,res,admin,miniapp) {
+  function createAdminSession(req,res,admin,miniapp,managerShop) {
     const now=Date.now(),sessionToken=token(),csrf=token();
-    const key=miniapp?miniappSessionKey(sessionToken):digest(sessionToken);
+    const key=managerShop?managerSessionKey(sessionToken,managerShop):miniapp?miniappSessionKey(sessionToken):digest(sessionToken);
     db.prepare('DELETE FROM sessions WHERE expires<?').run(now);
     db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(key,admin.id,csrf,now+(miniapp?miniappSessionDuration:sessionDuration));
     const details={username:admin.username,csrf};
@@ -169,6 +169,19 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     attempts.delete(key);
   }
   const saveSettings=(key,value)=> db.prepare('UPDATE settings SET value=? WHERE key=?').run(JSON.stringify(value),key);
+  const shopDetails=()=>{
+    const {managerSessionVersion,managerAdminId,...shop}=getSettings('shop');
+    return shop;
+  };
+  function saveShop(shop,saved,session,configureManager) {
+    const sameManager=managerIdOf(shop)===managerIdOf(saved);
+    if(session.manager&&!sameManager)fail(403,'Войдите с логином и паролем, чтобы изменить Telegram ID менеджера.');
+    if(managerIdOf(shop)&&(configureManager||saved.managerAdminId)){
+      shop.managerAdminId=(sameManager?managerAdmin(saved)?.id:null)??session.admin_id;
+      shop.managerSessionVersion=sameManager&&shop.managerAdminId===saved.managerAdminId&&saved.managerSessionVersion||token();
+    }
+    saveSettings('shop',shop);
+  }
   const publicRatings=`(SELECT AVG(rating) FROM reviews WHERE product_id=p.id AND status='published') AS rating,
     (SELECT COUNT(*) FROM reviews WHERE product_id=p.id AND status='published') AS review_count`;
   const products=()=>productImages.serializeAll(db.prepare(`SELECT p.*, ${publicRatings}
@@ -185,7 +198,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
     writeoffs:db.prepare('SELECT id,reason,posted,total,comment,items,created_at FROM writeoffs WHERE deleted=0 ORDER BY id DESC').all()
       .map(row=>({...row,items:JSON.parse(row.items)})),
     referrals:referrals.adminList(),
-    banners:db.prepare('SELECT * FROM banners ORDER BY id').all().map(serializeBanner),shop:getSettings('shop'),payment:getSettings('payment'),loyalty:getSettings('loyalty'),delivery:getSettings('delivery'),texts:getSettings('texts'),referral:getSettings('referral')
+    banners:db.prepare('SELECT * FROM banners ORDER BY id').all().map(serializeBanner),shop:shopDetails(),payment:getSettings('payment'),loyalty:getSettings('loyalty'),delivery:getSettings('delivery'),texts:getSettings('texts'),referral:getSettings('referral')
   });
   async function body(req,maxSize=/^\/api\/(?:products|banners|images)(?:\/\d+)?$/.test(req.url?.split('?')[0])?750000:65536) {
     if(!req.headers['content-type']?.startsWith('application/json')) fail(415,'Ожидается JSON.');
@@ -258,11 +271,11 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           }
           const [handle,maxSize]=adminMiniappEndpoints[endpoint];
           const payload=await body(req,maxSize);
-          if(!findSession(session.token))fail(401,'Войдите в аккаунт администратора.');
+          if(getMiniappSession(req)?.token!==session.token)fail(401,'Войдите в аккаунт администратора.');
           return json(res,200,handle(payload));
         }
         if(path==='/api/storefront'&&method==='GET') {
-          const shop=getSettings('shop'), payment=getSettings('payment'), loyalty=getSettings('loyalty'), delivery=getSettings('delivery');
+          const shop=shopDetails(), payment=getSettings('payment'), loyalty=getSettings('loyalty'), delivery=getSettings('delivery');
           delete shop.managerTelegramId;
           delete shop.managerTelegramUsername;
           const catalog=productImages.serializeAll(db.prepare(`SELECT p.id,p.name,p.sku,p.category,p.price,p.stock,p.views,p.image,p.description,p.short_description,p.card_badge,p.cashback_points,p.image_fit,p.flavors,p.flavor_details,${publicRatings}
@@ -341,11 +354,17 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
         if(path==='/api/admin-miniapp/telegram-login'&&method==='POST'){
           const {init_data}=await body(req,24000);
           const user=telegramAdminUser(init_data);
-          const admin=db.prepare(`SELECT a.id,a.username FROM admin_telegram_links l JOIN admins a ON a.id=l.admin_id
-            WHERE l.bot_id=? AND l.telegram_id=?`).get(adminBotId,user.id);
-          if(!admin)fail(403,'Сначала войдите с паролем и привяжите этот Telegram.');
-          db.prepare('UPDATE admin_telegram_links SET username=? WHERE admin_id=?').run(user.username,admin.id);
-          return createAdminSession(req,res,admin,true);
+          const shop=getSettings('shop');
+          if(String(user.id)!==managerIdOf(shop))fail(403,'Автовход доступен для Telegram ID менеджера из настроек магазина.');
+          const admin=managerAdmin(shop);
+          if(!admin)fail(409,'Войдите с паролем и сохраните Telegram ID менеджера в настройках магазина.');
+          if(!shop.managerSessionVersion||!shop.managerTelegramUsername&&user.username){
+            shop.managerAdminId=admin.id;
+            shop.managerSessionVersion||=token();
+            shop.managerTelegramUsername||=user.username;
+            saveSettings('shop',shop);
+          }
+          return createAdminSession(req,res,admin,true,shop);
         }
         const miniappLogin=path==='/api/admin-miniapp/login';
         if((path==='/api/auth/login'||miniappLogin)&&method==='POST') {
@@ -353,47 +372,33 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           const username=str(b.username,'Логин',80),password=passwordValue(b.password);
           const admin=db.prepare('SELECT * FROM admins WHERE username=?').get(username);
           await checkAdminPassword(req,admin,password);
-          if(miniappLogin&&b.link_telegram===true)bindTelegramAdmin(admin.id,telegramAdminUser(b.init_data));
           return createAdminSession(req,res,admin,miniappLogin);
         }
         const session=getAdminSession(req);
         if(!session) fail(401,'Войдите в аккаунт администратора.');
         if(method!=='GET'&&req.headers['x-csrf-token']!==session.csrf) fail(403,'Сессия запроса недействительна. Обновите страницу.');
         if(path==='/api/broadcasts'&&method==='GET'){
-          const canTest=Boolean(botToken&&adminTelegramStatus(session.admin_id).linked);
+          const canTest=Boolean(botToken&&managerIdOf(getSettings('shop')));
           return json(res,200,{...storefrontBot.broadcasts.list(),canTest});
         }
         if(path==='/api/broadcasts/test'&&method==='POST'){
           const input=await body(req,750000);
-          if(!findSession(session.token))fail(401,'Войдите в аккаунт администратора.');
-          const link=telegramLink(session.admin_id);
-          if(!adminBotId||link?.bot_id!==adminBotId)fail(403,'Привяжите свой Telegram через кнопку «Админка» в админ-боте.');
-          await storefrontBot.testBroadcast(link.telegram_id,input);
+          if(getAdminSession(req)?.token!==session.token)fail(401,'Войдите в аккаунт администратора.');
+          const managerId=managerIdOf(getSettings('shop'));
+          if(!managerId)fail(403,'Укажите Telegram ID менеджера в настройках магазина.');
+          await storefrontBot.testBroadcast(managerId,input);
           return json(res,200,{ok:true});
         }
         if(path==='/api/broadcasts'&&method==='POST'){
           const result=storefrontBot.broadcasts.create(await body(req,750000));
           return json(res,result.repeated?200:201,result);
         }
-        if(path==='/api/admin-miniapp/telegram-link'&&method==='POST'){
-          const b=await body(req,24000);
-          const user=b.unlink===true?null:telegramAdminUser(b.init_data);
-          const admin=db.prepare('SELECT * FROM admins WHERE id=?').get(session.admin_id);
-          await checkAdminPassword(req,admin,passwordValue(b.password),403);
-          if(!findSession(session.token))fail(401,'Войдите в аккаунт администратора.');
-          if(user)bindTelegramAdmin(admin.id,user,session.token);
-          else {
-            db.prepare('DELETE FROM admin_telegram_links WHERE admin_id=?').run(admin.id);
-            db.prepare('DELETE FROM sessions WHERE admin_id=? AND token<>?').run(admin.id,session.token);
-          }
-          return json(res,200,adminTelegramStatus(admin.id));
-        }
         if(path==='/api/admin-miniapp/manager-contact'&&method==='POST'){
           const {init_data}=await body(req,24000);
           const user=telegramAdminUser(init_data);
-          const link=telegramLink(session.admin_id);
-          if(link?.bot_id!==adminBotId||link.telegram_id!==user.id)fail(403,'Сначала привяжите этот Telegram в меню аккаунта.');
-          saveSettings('shop',{...getSettings('shop'),managerTelegramId:String(user.id),managerTelegramUsername:user.username});
+          if(getMiniappSession(req)?.token!==session.token)fail(401,'Откройте настройки из админ-бота.');
+          const shop=getSettings('shop');
+          saveShop({...shop,managerTelegramId:String(user.id),managerTelegramUsername:user.username},shop,session,true);
           return json(res,200,{ok:true});
         }
         if(path==='/api/order-notifications/test'&&method==='POST'){
@@ -423,7 +428,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           const ids=db.prepare("SELECT id FROM orders WHERE status='new' AND deleted=0 ORDER BY id DESC").all().map(row=>row.id);
           return json(res,200,{ids});
         }
-        if(path==='/api/bootstrap'&&method==='GET') return json(res,200,{...bootstrap(),cashback_percent:getSettings('loyalty').percent,user:{username:session.username,csrf:session.csrf,telegram:adminTelegramStatus(session.admin_id)}});
+        if(path==='/api/bootstrap'&&method==='GET') return json(res,200,{...bootstrap(),cashback_percent:getSettings('loyalty').percent,user:{username:session.username,csrf:session.csrf,telegram:{enabled:Boolean(adminBotId)}}});
         if(path==='/api/images'&&method==='POST') return json(res,201,{image:productImages.upload((await body(req)).image)});
         const customerBalance=path.match(/^\/api\/customers\/(\d+)\/balance$/);
         if(customerBalance){
@@ -559,6 +564,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
         }
         if(path==='/api/settings/shop'&&method==='PATCH') {
           const b=await body(req), saved=getSettings('shop'), shop={};
+          if(getAdminSession(req)?.token!==session.token)fail(401,'Войдите в аккаунт администратора.');
           b.address??=saved.address;
           for(const key of ['name','headline','description','phone','address','hours']) {
             shop[key]=b[key]===undefined?(saved[key]??''):str(b[key],key,key==='description'?2000:200,key==='name');
@@ -575,7 +581,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           const managerUsername=str(b.managerTelegramUsername??saved.managerTelegramUsername??'','Username менеджера',33,false).replace(/^@/,'');
           if(managerUsername&&!telegramUsernamePattern.test(managerUsername))fail(400,'Проверьте username менеджера в Telegram.');
           shop.managerTelegramUsername=managerUsername;
-          saveSettings('shop',shop);
+          saveShop(shop,saved,session,b.managerTelegramId!==undefined);
           return json(res,200,{ok:true});
         }
         if(path==='/api/settings/loyalty'&&method==='PATCH'){
@@ -613,7 +619,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
             if(!await verifyPasswordAsync(current,admin.password))fail(400,'Текущий пароль неверен.');
             return hashPasswordAsync(next);
           });
-          if(!findSession(session.token))fail(401,'Войдите в аккаунт администратора.');
+          if(getAdminSession(req)?.token!==session.token)fail(401,'Войдите в аккаунт администратора.');
           if(!db.prepare('UPDATE admins SET password=? WHERE id=? AND password=?').run(replacement,admin.id,admin.password).changes)fail(409,'Пароль уже изменён. Повторите вход.');
           db.prepare('DELETE FROM sessions WHERE admin_id=? AND token!=?').run(admin.id,session.token);return json(res,200,{ok:true});
         }

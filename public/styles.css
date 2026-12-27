@@ -1504,8 +1504,6 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
 .telegram-notification-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
 .telegram-notification-settings .field-hint { flex-basis: 100%; }
 .telegram-notification-settings a { color: var(--focus-ring); }
-.login-form-wrap .telegram-link-choice { display: flex; align-items: center; gap: 8px; }
-.login-form-wrap .telegram-link-choice input { width: auto; height: auto; margin: 0; }
 .telegram-login-button { width: 100%; margin-top: 10px; }
 
 .document-header-fields {

@@ -83,7 +83,7 @@ test('Mini App requires a revocable administrator session without using web cook
     const beforeLogin=Date.now();
     const session=await loginMiniapp(base);
     const rememberedFor=30*24*60*60*1000;
-    const {expires}=db.prepare('SELECT expires FROM sessions WHERE token=?').get(digest('admin-miniapp:'+session));
+    const {expires}=db.prepare('SELECT expires FROM sessions WHERE token=?').get(digest('admin-miniapp-v2:'+session));
     assert.ok(expires>=beforeLogin+rememberedFor&&expires<=Date.now()+rememberedFor);
     const headers={Authorization:'Bearer '+session};
     const webLogin=await post(base,'auth/login',{username:'admin',password});
@@ -131,7 +131,7 @@ test('Mini App requires a revocable administrator session without using web cook
     assert.equal((await fetch(base+'/api/auth/me',{headers:{Cookie:webCookie}})).status,200);
 
     const expired=await loginMiniapp(base);
-    db.prepare('UPDATE sessions SET expires=0 WHERE token=?').run(digest('admin-miniapp:'+expired));
+    db.prepare('UPDATE sessions SET expires=0 WHERE token=?').run(digest('admin-miniapp-v2:'+expired));
     assert.equal((await post(base,'admin-miniapp/report',{},{Authorization:'Bearer '+expired})).status,401);
   } finally {
     await new Promise(resolve=>server.close(resolve));
@@ -247,8 +247,8 @@ test('operators manage reserved orders and post variant stock documents once', a
   }
 });
 
-test('admin Telegram binding requires a password and a fresh launch signed by the admin bot', async () => {
-  const directory=mkdtempSync(join(tmpdir(),'shop-telegram-link-'));
+test('only the configured manager can sign in through the admin bot, and changing the ID revokes access', async () => {
+  const directory=mkdtempSync(join(tmpdir(),'shop-telegram-manager-'));
   const orderBotToken='1010000091:test-admin-link';
   const telegramCalls=[];
   const {server,db}=createApp({dbPath:join(directory,'shop.db'),botToken:storefrontToken,orderBotToken,
@@ -265,10 +265,19 @@ test('admin Telegram binding requires a password and a fresh launch signed by th
     const init_data=storefrontData(71,orderBotToken);
     const launch=body=>post(base,'admin-miniapp/telegram-login',body);
     assert.equal((await launch({init_data})).status,403);
-    const signed=await post(base,'admin-miniapp/login',{username:'admin',password,link_telegram:true,init_data});
+    const signed=await post(base,'admin-miniapp/login',{username:'admin',password});
     assert.equal(signed.status,200);
     const first=await signed.json();
     const headers={Authorization:'Bearer '+first.session,'X-CSRF-Token':first.csrf};
+    const getStatus=headers=>fetch(base+'/api/bootstrap',{headers}).then(r=>r.status);
+    const setManager=(managerTelegramId,headers)=>fetch(base+'/api/settings/shop',{
+      method:'PATCH',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({managerTelegramId})
+    });
+    const oldToken='a'.repeat(64);
+    db.prepare('INSERT INTO sessions VALUES (?,1,?,?)').run(digest('admin-miniapp:'+oldToken),'legacy',Date.now()+10000);
+    assert.equal(await getStatus({Authorization:'Bearer '+oldToken}),401);
+    // An existing shop with one administrator can use its saved manager ID immediately.
+    db.prepare("UPDATE settings SET value=? WHERE key='shop'").run(JSON.stringify({managerTelegramId:'71'}));
     assert.equal((await launch({init_data:storefrontData(71)})).status,403);
     assert.equal((await launch({init_data:storefrontData(72,orderBotToken)})).status,403);
     assert.equal((await launch({init_data:storefrontData(71,orderBotToken,Math.floor(Date.now()/1000)-601)})).status,403);
@@ -276,10 +285,11 @@ test('admin Telegram binding requires a password and a fresh launch signed by th
     assert.equal(login.status,200);
     const auto=await login.json();
     assert.notEqual(auto.session,first.session);
-    assert.equal(await fetch(base+'/api/bootstrap',{headers:{Authorization:'Bearer '+auto.session}}).then(r=>r.status),200);
-
-    assert.equal((await post(base,'admin-miniapp/manager-contact',{init_data:storefrontData(72,orderBotToken)},headers)).status,403);
-    assert.equal((await post(base,'admin-miniapp/manager-contact',{init_data},headers)).status,200);
+    const autoHeaders={Authorization:'Bearer '+auto.session,'X-CSRF-Token':auto.csrf};
+    assert.equal(await getStatus(autoHeaders),200);
+    assert.equal((await setManager('72',autoHeaders)).status,403);
+    assert.equal((await post(base,'admin-miniapp/manager-contact',{init_data:storefrontData(72,orderBotToken)},autoHeaders)).status,403);
+    assert.equal((await post(base,'admin-miniapp/manager-contact',{init_data},autoHeaders)).status,200);
     const {shop}=await fetch(base+'/api/bootstrap',{headers}).then(r=>r.json());
     assert.equal(shop.managerTelegramId,'71');
     assert.equal(shop.managerTelegramUsername,'testmanager');
@@ -289,10 +299,17 @@ test('admin Telegram binding requires a password and a fresh launch signed by th
     assert.match(diagnostic.error,/\/start/);
     assert.equal(telegramCalls[1][1].chat_id,'71');
 
-    assert.equal((await post(base,'admin-miniapp/telegram-link',{unlink:true,password:'wrong'},headers)).status,403);
-    assert.equal((await post(base,'admin-miniapp/telegram-link',{unlink:true,password},headers)).status,200);
+    assert.equal(shop.managerSessionVersion,undefined);
+    assert.equal((await setManager('72',headers)).status,200);
     assert.equal((await launch({init_data})).status,403);
-    assert.equal(await fetch(base+'/api/bootstrap',{headers:{Authorization:'Bearer '+auto.session}}).then(r=>r.status),401);
+    assert.equal((await launch({init_data:storefrontData(72,orderBotToken)})).status,200);
+    assert.equal(await getStatus(autoHeaders),401);
+    assert.equal((await setManager('71',headers)).status,200);
+    assert.equal(await getStatus(autoHeaders),401);
+    assert.equal((await launch({init_data})).status,200);
+    assert.equal((await setManager('',headers)).status,200);
+    assert.equal((await launch({init_data})).status,403);
+    assert.equal(await getStatus(headers),200);
   } finally {
     await new Promise(resolve=>server.close(resolve));
     rmSync(directory,{recursive:true,force:true});
