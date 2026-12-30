@@ -97,7 +97,7 @@ export function renderCatalogResults(data,route,view,{icon,artwork,selection}) {
 function renderOptions(product,{icon}) {
   const variants=product.flavor_options??[];
   const items=variants.length
-    ? [...variants,...(product.unassigned_stock>0?[{name:'Без варианта',stock:product.unassigned_stock}]:[])]
+    ? [...variants,...(product.unassigned_stock>0?[{name:'Без вкуса',stock:product.unassigned_stock}]:[])]
     : [{name:'Общий остаток',stock:product.stock}];
   return `<ul class="tg-product-facts">${items.map((item,index)=>{
     const {name,stock}=item;
@@ -109,14 +109,14 @@ function renderOptions(product,{icon}) {
       <span>${e(name)}${!visible?'<small>Скрыт вручную</small>':stock===0&&index<variants.length?'<small>Скрыт на витрине · нет остатка</small>':''}</span>
       <strong>${stock===null?'—':units(stock)+' шт.'}</strong>
       ${index<variants.length?`<button type="button" class="icon-button danger product-variant-remove" data-action="delete-product-variant"
-        data-id="${product.id}" data-value="${e(name)}" aria-label="Удалить вариант: ${e(name)}">${icon('close')}</button>`:''}
+        data-id="${product.id}" data-value="${e(name)}" aria-label="Удалить вкус: ${e(name)}">${icon('close')}</button>`:''}
     </li>`;
   }).join('')}</ul>
     ${variants.length&&!product.flavor_stock_tracked?`<p class="tg-catalog-note">Остаток ведётся по товару целиком: ${units(product.stock)} шт.</p>`:''}
     <form class="product-variant-add" id="product-variant-form" data-id="${product.id}">
-      <label class="sr-only" for="product-variant-name">Название варианта</label>
-      <input id="product-variant-name" name="name" type="text" maxlength="80" placeholder="Название варианта" required>
-      <button type="submit" class="button secondary" aria-label="Добавить вариант">${icon('plus')}</button>
+      <label class="sr-only" for="product-variant-name">Название вкуса</label>
+      <input id="product-variant-name" name="name" type="text" maxlength="80" placeholder="Название вкуса" required>
+      <button type="submit" class="button secondary" aria-label="Добавить вкус">${icon('plus')}</button>
       <p class="form-error" role="alert"></p>
     </form>`;
 }

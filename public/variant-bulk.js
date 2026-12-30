@@ -36,7 +36,7 @@ export function mergeVariantList(current, entries) {
     merged.set(key,{...row,quantity:entry.quantity});
   }
   const rows=[...merged.values()];
-  if(rows.length>50)throw new Error('В одном товаре может быть до 50 вариантов.');
+  if(rows.length>50)throw new Error('В одном товаре может быть до 50 вкусов.');
   if(rows.reduce((sum,row)=>sum+row.quantity,0)>1000000)throw new Error('Всего можно указать до 1 000 000 единиц.');
   return rows;
 }
@@ -45,10 +45,10 @@ export function openVariantBulk({knownNames,current,save}) {
   const trigger=document.activeElement;
   const dialog=document.createElement('dialog');
   dialog.className='variant-bulk-dialog';
-  dialog.setAttribute('aria-label','Массовый ввод вариантов');
-  dialog.innerHTML='<form><header><h2>Массовый ввод вариантов</h2><button type="button" class="variant-bulk-close" aria-label="Закрыть список">×</button></header>'+
+  dialog.setAttribute('aria-label','Массовый ввод вкусов');
+  dialog.innerHTML='<form><header><h2>Массовый ввод вкусов</h2><button type="button" class="variant-bulk-close" aria-label="Закрыть список">×</button></header>'+
     '<label>Название и количество в каждой строке<textarea name="list" rows="5" maxlength="16000" spellcheck="false" placeholder="Ягодный морс 5&#10;Чёрный 2"></textarea></label>'+
-    '<p class="variant-bulk-hint">Указанные количества заменят значения этих вариантов в документе.</p>'+
+    '<p class="variant-bulk-hint">Количество для указанных вкусов обновится в документе.</p>'+
     '<div class="variant-bulk-preview"><button type="button" data-sort disabled>Сортировка: как в списке</button><ul aria-label="Предпросмотр"></ul></div>'+
     '<p data-error role="alert" hidden></p>'+
     '<footer><button type="button" data-cancel>Отмена</button><button type="submit" disabled>Сохранить</button></footer></form>';
@@ -62,7 +62,7 @@ export function openVariantBulk({knownNames,current,save}) {
     const preview=sorting?entries.slice().sort((a,b)=>(Number(a.existing)-Number(b.existing))*(sorting===1?1:-1)):entries;
     list.innerHTML=preview.map(({name,quantity,existing})=>
       '<li><span>'+escapeHtml(name)+'</span><strong>'+quantity+'</strong><span class="variant-bulk-mark '+(existing?'known':'new')+
-      '" aria-label="'+(existing?'Уже есть':'Новый вариант')+'">'+(existing?'✓':'+')+'</span></li>').join('');
+      '" aria-label="'+(existing?'Уже есть':'Новый вкус')+'">'+(existing?'✓':'+')+'</span></li>').join('');
     sort.textContent='Сортировка: '+sortLabels[sorting];
     sort.disabled=entries.length<2;
     rows=null;

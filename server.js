@@ -475,19 +475,19 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           if(!saved)fail(404,'Товар не найден.');
           const inventory=readProductFlavors(saved);
           if(method==='POST'){
-            if([...inventory.flavors.keys()].some(name=>flavorKey(name)===flavorKey(variant)))fail(409,'Вариант с таким названием уже есть.');
-            if(inventory.flavors.size>=50)fail(400,'Можно добавить до 50 вариантов.');
+            if([...inventory.flavors.keys()].some(name=>flavorKey(name)===flavorKey(variant)))fail(409,'Вкус с таким названием уже есть.');
+            if(inventory.flavors.size>=50)fail(400,'Можно добавить до 50 вкусов.');
             if(!inventory.flavors.size)inventory.tracked=true;
             inventory.flavors.set(variant,{name:variant,stock:0,markup:0,...(!inventory.tracked?{awaiting_stock:true}:{})});
           }else{
             const option=inventory.flavors.get(variant);
-            if(!option)fail(404,'Вариант не найден.');
-            if(option.stock)fail(409,'Сначала спишите остаток варианта.');
+            if(!option)fail(404,'Вкус не найден.');
+            if(option.stock)fail(409,'Сначала спишите остаток вкуса.');
             const ordered=db.prepare('SELECT 1 FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.product_id=? AND i.stock_flavor=? AND o.deleted=0 LIMIT 1').get(id,variant);
             const documented=['purchases','sales','writeoffs'].some(table=>db.prepare(`SELECT 1 FROM ${table} d,
               json_each(d.items) item, json_each(item.value,'$.flavors') flavor WHERE d.deleted=0
               AND json_extract(item.value,'$.product_id')=? AND json_extract(flavor.value,'$.name')=? LIMIT 1`).get(id,variant));
-            if(ordered||documented)fail(409,'Вариант есть в истории заказа или документа. Его можно скрыть.');
+            if(ordered||documented)fail(409,'Вкус есть в истории заказа или документа. Его можно скрыть.');
             inventory.flavors.delete(variant);
           }
           writeProductFlavors(db,id,inventory);

@@ -27,9 +27,9 @@ export function createQuantitySheet() {
     sheet.querySelector('h2').textContent=line.product.name;
     const price={purchase:'Цена закупки',sale:'Цена продажи'}[kind];
     content.innerHTML=`
-      ${variants?`<label class="entry-variant">Вариант<select id="entry-variant">${variants.map((option,i)=>
-        `<option value="${i}" ${i===edit.index?'selected':''}>${e(option.name??'Без варианта')}</option>`).join('')}</select></label>`:''}
-      ${kind==='purchase'?'<button type="button" class="admin-secondary" data-entry-bulk>Вставить список вариантов</button>':''}
+      ${variants?`<label class="entry-variant">Вкус<select id="entry-variant">${variants.map((option,i)=>
+        `<option value="${i}" ${i===edit.index?'selected':''}>${e(option.name??'Без вкуса')}</option>`).join('')}</select></label>`:''}
+      ${kind==='purchase'?'<button type="button" class="admin-secondary" data-entry-bulk>Вставить список вкусов</button>':''}
       <div class="entry-fields" role="group" aria-label="Поля позиции">
         ${price?field('price',price):''}
         ${field('quantity','Количество')}

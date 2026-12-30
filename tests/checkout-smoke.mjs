@@ -269,8 +269,8 @@ try {
   for(const name of ['Ягода','Мята','Цитрус']){
     const optionForm=admin.locator('#product-variant-form');
     await optionForm.locator('[name=name]').fill(name);
-    await optionForm.getByRole('button',{name:'Добавить вариант'}).click();
-    await admin.getByRole('button',{name:'Удалить вариант: '+name,exact:true}).waitFor();
+    await optionForm.getByRole('button',{name:'Добавить вкус'}).click();
+    await admin.getByRole('button',{name:'Удалить вкус: '+name,exact:true}).waitFor();
   }
   await admin.locator('.catalog-drawer .modal-header button').click();
 
@@ -287,7 +287,7 @@ try {
   await admin.locator('[data-action="purchase-options"][data-id="1"]').click();
   await admin.locator('[data-action="purchase-options"][data-id="1"]').click();
   await admin.getByRole('button',{name:'Вставить список',exact:true}).click();
-  const bulk=admin.getByRole('dialog',{name:'Массовый ввод вариантов'});
+  const bulk=admin.getByRole('dialog',{name:'Массовый ввод вкусов'});
   await bulk.getByRole('textbox').fill('Ягода 1\nМята 2\nБез запаса 1');
   assert.equal(await bulk.locator('.variant-bulk-mark.known').count(),2);
   assert.equal(await bulk.locator('.variant-bulk-mark.new').count(),1);

@@ -1439,9 +1439,9 @@ document.addEventListener('click',async event=>{
    $$('[data-action="toggle-flavor-visibility"]').find(button=>button.dataset.value===value)?.focus({preventScroll:true});
   }
   else if(action==='delete-product-variant'){
-   openModal('Удалить вариант?','',`<p>Вариант «${e(value)}» будет удалён из карточки товара.</p>
+   openModal('Удалить вкус?','',`<p>Вкус «${e(value)}» будет удалён из карточки товара.</p>
     <form id="product-variant-delete-form" data-id="${id}">
-     <input type="hidden" name="name" value="${e(value)}">${formActions('Удалить вариант')}
+     <input type="hidden" name="name" value="${e(value)}">${formActions('Удалить вкус')}
     </form>`);
   }
   else if(action==='product-actions')productActionsModal();
@@ -1703,7 +1703,7 @@ document.addEventListener('submit',async event=>{
   }
   else if(form.id==='product-variant-form'||form.id==='product-variant-delete-form'){
    const removing=form.id==='product-variant-delete-form';
-   await mutate('/products/'+form.dataset.id+'/flavors',{name:b.name},removing?'DELETE':'POST',removing?'Вариант удалён':'Вариант добавлен');
+   await mutate('/products/'+form.dataset.id+'/flavors',{name:b.name},removing?'DELETE':'POST',removing?'Вкус удалён':'Вкус добавлен');
    if(removing)dismissModal();
    else {
     redrawProductCard();

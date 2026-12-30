@@ -719,7 +719,7 @@ function quantityControls(key, name, quantity, canAdd) {
 }
 function productFlavorRows(product) {
   const selections = product.unassigned_stock > 0 ? [...product.flavors, undefined] : product.flavors;
-  return `<section class="product-flavors" id="product-flavors" aria-label="Варианты товара">
+  return `<section class="product-flavors" id="product-flavors" aria-label="Вкусы товара">
     ${selections.map(flavor=>{
       const key=cartLineKey(product.id,flavor);
       const name=flavor??'Без выбора вкуса';

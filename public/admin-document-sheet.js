@@ -192,14 +192,14 @@ export function createDocumentSheet({api, data, afterChange}) {
           ${draft.kind==='writeoff'?`<span class="line-count">${currency(line.unit)} за шт.</span>`:`<label class="unit-input">${purchase?'Закупка':'Цена'} за шт., ₽<input aria-label="Цена за штуку" ${number} data-field="unit" value="${line.unit}"></label>`}
         </div>
         ${showVariants?`<details ${previouslyOpen.has(String(id))||line.variants&&line.variants.every(option=>!option.quantity)?'open':''}>
-          <summary>Варианты ${line.variants?`· ${line.variants.length}`:''}</summary>
+          <summary>Вкусы ${line.variants?`· ${line.variants.length}`:''}</summary>
           ${line.variants?.map((option,index)=>`<div class="variant-line">
-            <div>${e(option.name??'Без варианта')}${option.stock!==null?`<small>На складе ${units(option.stock)} шт.</small>`:''}</div>
-            ${stepper(option.quantity,'Количество '+(option.name??'без варианта'), 'data-variant',`data-index="${index}"`)}
+            <div>${e(option.name??'Без вкуса')}${option.stock!==null?`<small>На складе ${units(option.stock)} шт.</small>`:''}</div>
+            ${stepper(option.quantity,'Количество '+(option.name??'без вкуса'), 'data-variant',`data-index="${index}"`)}
             ${purchase?`<label class="variant-markup">Наценка, ₽<input type="number" inputmode="text" min="-100000000" max="100000000" value="${option.markup}" data-field="markup" data-variant data-index="${index}"></label>`:''}
           </div>`).join('')??''}
-          ${purchase?`<div class="variant-add"><input aria-label="Название нового варианта" maxlength="80" placeholder="Новый вариант"><button type="button" data-add-variant aria-label="Добавить вариант">+</button></div>
-            <button type="button" class="admin-secondary" data-line-bulk>Вставить список вариантов</button>`:''}
+          ${purchase?`<div class="variant-add"><input aria-label="Название нового вкуса" maxlength="80" placeholder="Новый вкус"><button type="button" data-add-variant aria-label="Добавить вкус">+</button></div>
+            <button type="button" class="admin-secondary" data-line-bulk>Вставить список вкусов</button>`:''}
         </details>`:''}
         <div class="line-total" data-row-total="${id}"></div>
       </article>`;
@@ -282,7 +282,7 @@ export function createDocumentSheet({api, data, afterChange}) {
         ${doc.comment?`<p class="report-note">${e(doc.comment)}</p>`:''}
         <ul class="document-preview">${doc.items.map(item=>`<li><div><strong>${e(item.name)}</strong>
           <small>${units(item.quantity)} шт. × ${currency(item.price??item.cost)}</small>
-          ${item.flavors?.filter(option=>option.quantity).map(option=>`<small>${e(option.name??'Без варианта')} · ${units(option.quantity)} шт.</small>`).join('')??''}
+          ${item.flavors?.filter(option=>option.quantity).map(option=>`<small>${e(option.name??'Без вкуса')} · ${units(option.quantity)} шт.</small>`).join('')??''}
         </div><strong>${currency(item.quantity*(item.price??item.cost))}</strong></li>`).join('')}</ul>
         <div class="document-total"><span>Итого</span><strong>${currency(doc.total)}</strong></div>
         ${kind==='writeoff'?'':`<p class="report-note">Оплачено ${currency(doc.paid)}</p>`}
@@ -343,7 +343,7 @@ export function createDocumentSheet({api, data, afterChange}) {
       if(!name){input.focus();return;}
       const line=draft.lines.get(id);
       const options=line.variants??[];
-      if(options.length>=50||options.some(option=>option.name.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru'))){showError('Проверьте название варианта. Можно добавить до 50 разных вариантов.');return;}
+      if(options.length>=50||options.some(option=>option.name.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru'))){showError('Проверьте название вкуса. Можно добавить до 50 разных вкусов.');return;}
       line.variants=[...options,{name,stock:0,quantity:1,markup:0}];
       renderLines();
     }

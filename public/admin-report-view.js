@@ -29,10 +29,10 @@ export function stockVariants(product) {
   const shared=!product.flavor_stock_tracked;
   const unassigned=!shared && product.unassigned_stock>0;
   return `<details class="stock-variants">
-    <summary>Варианты · ${options.length}</summary>
-    <ul aria-label="Остатки по вариантам">
+    <summary>Вкусы · ${options.length}</summary>
+    <ul aria-label="Остатки по вкусам">
       ${options.map(option=>`<li><span>${escapeHtml(option.name)}</span><strong>${option.stock===null?'—':units(option.stock)+' шт.'}</strong></li>`).join('')}
-      ${unassigned?`<li><span>Без варианта</span><strong>${units(product.unassigned_stock)} шт.</strong></li>`:''}
+      ${unassigned?`<li><span>Без вкуса</span><strong>${units(product.unassigned_stock)} шт.</strong></li>`:''}
     </ul>
     ${shared?'<p>Остаток учитывается по товару целиком.</p>':''}
   </details>`;
