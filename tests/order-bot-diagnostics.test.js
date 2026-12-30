@@ -106,3 +106,30 @@ test('Telegram retry_after is respected and send failures persist a specific saf
     assert.ok(notification.next_attempt_at >= before + 120000); assert.match(notification.last_error, /частоту запросов/); assert.doesNotMatch(notification.last_error, /SECRET/);
   } finally { notifier.stop(); f.close(); }
 });
+
+test('a successful Telegram test retries pending orders after the manager opens the bot', async () => {
+  const f=fixture();
+  f.db.prepare("INSERT INTO customers(id,name,username,email,city,joined,referral_code) VALUES (1,'Buyer','','','','now','CODE')").run();
+  f.db.prepare("INSERT INTO orders(id,customer_id,status,delivery,address,created_at) VALUES (1,1,'new','','','now')").run();
+  f.db.prepare('INSERT INTO order_notifications(order_id,messages) VALUES (1,?)').run(JSON.stringify(['Заказ #1']));
+  let canWrite=false;
+  const sent=[];
+  const notifier=createOrderNotifier(f.db,{token,getManagerChatId:()=> '101',fetchImpl:async (url,options)=>{
+    if(url.endsWith('/getMe'))return Response.json({ok:true,result:{username:'test_admin_bot'}});
+    if(!canWrite)return Response.json({ok:false,error_code:403},{status:403});
+    sent.push(JSON.parse(options.body));
+    return Response.json({ok:true,result:{message_id:sent.length}});
+  }});
+  try{
+    await notifier.flush();
+    assert.match(notifier.error,/Старт|\/start/);
+    assert.ok(f.db.prepare('SELECT next_attempt_at FROM order_notification_deliveries').get().next_attempt_at>Date.now());
+    canWrite=true;
+    assert.equal((await notifier.testDelivery()).ok,true);
+    await notifier.flush();
+    assert.equal(sent.length,2);
+    assert.equal(sent[1].chat_id,'101');
+    assert.match(sent[1].text,/^Заказ #1/);
+    assert.ok(f.db.prepare('SELECT delivered_at FROM order_notifications').get().delivered_at);
+  } finally {notifier.stop();f.close();}
+});

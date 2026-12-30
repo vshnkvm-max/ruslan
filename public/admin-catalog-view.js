@@ -106,11 +106,19 @@ function renderOptions(product,{icon}) {
       ${index<variants.length?`<button type="button" class="tg-option-toggle" data-action="toggle-flavor-visibility" data-id="${product.id}" data-value="${e(name)}" aria-label="Видимость: ${e(name)}" aria-pressed="${visible}" title="${visible?'Скрыть':'Показать'}">
         <span class="tg-option-status ${visible?'available':'out'}" aria-hidden="true">${icon(visible?'check':'close')}</span>
       </button>`:''}
-      <span>${e(name)}${!visible?'<small>Скрыта</small>':''}</span>
+      <span>${e(name)}${!visible?'<small>Скрыт вручную</small>':stock===0&&index<variants.length?'<small>Скрыт на витрине · нет остатка</small>':''}</span>
       <strong>${stock===null?'—':units(stock)+' шт.'}</strong>
+      ${index<variants.length?`<button type="button" class="icon-button danger product-variant-remove" data-action="delete-product-variant"
+        data-id="${product.id}" data-value="${e(name)}" aria-label="Удалить вариант: ${e(name)}">${icon('close')}</button>`:''}
     </li>`;
   }).join('')}</ul>
-    ${variants.length&&!product.flavor_stock_tracked?`<p class="tg-catalog-note">Остаток ведётся по товару целиком: ${units(product.stock)} шт.</p>`:''}`;
+    ${variants.length&&!product.flavor_stock_tracked?`<p class="tg-catalog-note">Остаток ведётся по товару целиком: ${units(product.stock)} шт.</p>`:''}
+    <form class="product-variant-add" id="product-variant-form" data-id="${product.id}">
+      <label class="sr-only" for="product-variant-name">Название варианта</label>
+      <input id="product-variant-name" name="name" type="text" maxlength="80" placeholder="Название варианта" required>
+      <button type="submit" class="button secondary" aria-label="Добавить вариант">${icon('plus')}</button>
+      <p class="form-error" role="alert"></p>
+    </form>`;
 }
 
 function renderReviews(data,product) {

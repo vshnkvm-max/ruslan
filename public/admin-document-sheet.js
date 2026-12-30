@@ -1,6 +1,7 @@
 import { documentDay, documentParties } from './document-dates.js';
 import { adminIcon, animateAdmin, currency, escapeHtml as e, units } from './admin-report-view.js';
 import { createQuantitySheet } from './admin-quantity-sheet.js';
+import { openVariantBulk } from './variant-bulk.js';
 
 const documentTypes={
   sale:{label:'Продажа',party:'Покупатель',field:'customer'},
@@ -61,7 +62,6 @@ export function createDocumentSheet({api, data, afterChange}) {
           ${field('category','Категория','maxlength="80" list="sheet-categories"')}
           <datalist id="sheet-categories">${categories.map(name=>`<option value="${e(name)}"></option>`).join('')}</datalist>
           <div class="sheet-columns">${field('price','Розничная цена, ₽',number,0)}${field('cost','Себестоимость, ₽',number,0)}</div>
-          <label>Варианты<textarea name="variants" rows="3" placeholder="Каждый вариант с новой строки" maxlength="4100"></textarea></label>
           <label>Описание<textarea name="description" rows="3" maxlength="2000"></textarea></label>`
           :field('contact','Контакты','maxlength="200" placeholder="Телефон или Telegram"')}
         <button class="admin-primary" type="submit">Сохранить</button>
@@ -198,7 +198,8 @@ export function createDocumentSheet({api, data, afterChange}) {
             ${stepper(option.quantity,'Количество '+(option.name??'без варианта'), 'data-variant',`data-index="${index}"`)}
             ${purchase?`<label class="variant-markup">Наценка, ₽<input type="number" inputmode="text" min="-100000000" max="100000000" value="${option.markup}" data-field="markup" data-variant data-index="${index}"></label>`:''}
           </div>`).join('')??''}
-          ${purchase?`<div class="variant-add"><input aria-label="Название нового варианта" maxlength="80" placeholder="Новый вариант"><button type="button" data-add-variant aria-label="Добавить вариант">+</button></div>`:''}
+          ${purchase?`<div class="variant-add"><input aria-label="Название нового варианта" maxlength="80" placeholder="Новый вариант"><button type="button" data-add-variant aria-label="Добавить вариант">+</button></div>
+            <button type="button" class="admin-secondary" data-line-bulk>Вставить список вариантов</button>`:''}
         </details>`:''}
         <div class="line-total" data-row-total="${id}"></div>
       </article>`;
@@ -256,7 +257,7 @@ export function createDocumentSheet({api, data, afterChange}) {
   function getPayload(form,posted) {
     const raw=Object.fromEntries(new FormData(form)), kind=draft.kind;
     if(kind==='product')return {name:raw.name,sku:raw.sku.trim()||undefined,category:raw.category,price:Number(raw.price),
-      cost:Number(raw.cost),description:raw.description,flavors:raw.variants.split(/\r?\n/).map(name=>name.trim()).filter(Boolean),request_key:draft.key};
+      cost:Number(raw.cost),description:raw.description,request_key:draft.key};
     if(kind==='supplier')return {...raw,request_key:draft.key};
     const purchase=kind==='purchase',type=documentTypes[kind];
     const items=[...draft.lines.values()].map(line=>({
@@ -268,6 +269,7 @@ export function createDocumentSheet({api, data, afterChange}) {
   async function showDocument(kind,id) {
     if(busy||closing)return;
     const current=++viewId;
+    draft={kind};
     open(documentTypes[kind].label+' #'+id,'<p class="report-note">Загрузка документа…</p>');
     try {
       const doc=await api('document',{kind,id});
@@ -300,11 +302,11 @@ export function createDocumentSheet({api, data, afterChange}) {
   });
   sheet.addEventListener('cancel',event=>{
     event.preventDefault();
-    if(!busy)void closeSheet();
+    if(!busy&&!['purchase','sale'].includes(draft?.kind))void closeSheet();
   });
   sheet.addEventListener('click',event=>{
     if(busy||closing)return;
-    if(event.target===sheet||event.target.closest('#close-document')){void closeSheet();return;}
+    if(event.target.closest('#close-document')||event.target===sheet&&!['purchase','sale'].includes(draft?.kind)){void closeSheet();return;}
     const button=event.target.closest('button');
     if(!button)return;
     const {kind,pick,step,postDraft,kindName,documentTab}=button.dataset;
@@ -319,6 +321,14 @@ export function createDocumentSheet({api, data, afterChange}) {
       updateTotals();
     }
     const id=Number(button.closest('[data-line]')?.dataset.line);
+    if(button.hasAttribute('data-line-bulk')){
+      const line=draft.lines.get(id);
+      openVariantBulk({knownNames:line.product.flavor_options.map(option=>option.name),current:line.variants??[],save(rows){
+        line.variants=rows;
+        renderLines();
+        return content.querySelector(`[data-line="${id}"] [data-line-bulk]`);
+      }});
+    }
     if(button.hasAttribute('data-edit-line'))editProduct(id);
     if(button.hasAttribute('data-remove')){
       draft.lines.delete(id);renderLines();

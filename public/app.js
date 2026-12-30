@@ -1,6 +1,7 @@
 import { enableReviewPhotoViewer } from './review-photo.js';
 import { documentDay, documentParties, documentTimestamp } from './document-dates.js';
 import { deliveryDefaults } from './checkout-delivery.js';
+import { openVariantBulk } from './variant-bulk.js';
 import { loyaltyDefaults, orderCashback } from './checkout-loyalty.js';
 import { paymentDefaults } from './checkout-payment.js';
 import { inventoryReport, periods, reportToday } from './admin-report.js';
@@ -591,10 +592,14 @@ function renderOrders(){
  const notice=notifications?.error || (!notifications?.configured && !notifications?.registrationEnabled
   ? 'Уведомления менеджеру не подключены. Заказы сохраняются здесь.'
   : '');
+ const orderTelegramStatus=notice||notifications?.pending?`<section class="notice order-telegram-status">
+   <p role="status" id="order-notification-feedback">${e(notice||('Уведомлений в очереди: '+notifications.pending))}</p>
+   ${button('test-order-notification','Проверить Telegram','bell','secondary','type="button"')}
+  </section>`:'';
  if(embeddedPhone?.matches){
   return `<section class="tg-orders">
    ${pageHeading('Заказы',button('export','Экспорт','download','secondary'))}
-   ${notice?`<div class="notice" role="status">${e(notice)}</div>`:''}
+   ${orderTelegramStatus}
    <section class="panel orders-panel">
     <div class="panel-tabs-row">${orderTabs}</div>
     <div class="toolbar">${search('Номер заказа или клиент…')}</div>
@@ -603,7 +608,7 @@ function renderOrders(){
    ${pag.footer}
   </section>`;
  }
- return pageHeading('Заказы',button('export','Экспорт','download','secondary'))+(notice?`<div class="notice" role="status">${e(notice)}</div>`:'')+`<section class="panel orders-panel"><div class="panel-tabs-row">${orderTabs}</div><div class="toolbar">${search('Номер заказа или клиент…')}</div><div class="table-scroll"><table class="orders-table mobile-records"><thead><tr><th>Заказ</th><th>Дата встречи</th><th>Клиент</th><th>Сумма</th><th>Получение</th><th>Статус</th><th></th></tr></thead><tbody>${pag.rows.map(o=>`<tr class="${o.status==='new'?'new-order':''}"><td class="order-reference"><button class="text-button dark" data-action="order-detail" data-id="${o.id}">#${String(o.id).padStart(4,'0')}</button><small class="cell-note">${date(o.created_at)}</small></td><td class="order-meeting" data-label="Дата встречи">${e(formatMeetingDate(o.meeting_date))}</td><td class="order-buyer">${orderTelegramContact(o)}</td><td class="order-amount" data-label="Сумма"><strong>${money(orderGross(o))}</strong><small class="cell-note">${o.quantity} шт.</small>${o.delivery_fee?`<small class="cell-note">Доставка ${money(o.delivery_fee)}</small>`:''}${o.transfer_fee?`<small class="cell-note">Комиссия за перевод +${money(o.transfer_fee)}</small>`:''}${o.balance_spent?`<small class="cell-note">Рублями ${money(o.balance_spent)} · К оплате ${money(orderPayable(o))}</small>`:''}</td><td class="order-receiving" data-label="Получение">${e(o.delivery)}${o.address?`<small class="cell-note order-destination">${e(o.address)}</small>`:''}</td><td class="order-status">${badge(o.status)}</td>${orderControls(o)}</tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Заказов пока нет','')}</div>${pag.footer}</section>`;
+ return pageHeading('Заказы',button('export','Экспорт','download','secondary'))+orderTelegramStatus+`<section class="panel orders-panel"><div class="panel-tabs-row">${orderTabs}</div><div class="toolbar">${search('Номер заказа или клиент…')}</div><div class="table-scroll"><table class="orders-table mobile-records"><thead><tr><th>Заказ</th><th>Дата встречи</th><th>Клиент</th><th>Сумма</th><th>Получение</th><th>Статус</th><th></th></tr></thead><tbody>${pag.rows.map(o=>`<tr class="${o.status==='new'?'new-order':''}"><td class="order-reference"><button class="text-button dark" data-action="order-detail" data-id="${o.id}">#${String(o.id).padStart(4,'0')}</button><small class="cell-note">${date(o.created_at)}</small></td><td class="order-meeting" data-label="Дата встречи">${e(formatMeetingDate(o.meeting_date))}</td><td class="order-buyer">${orderTelegramContact(o)}</td><td class="order-amount" data-label="Сумма"><strong>${money(orderGross(o))}</strong><small class="cell-note">${o.quantity} шт.</small>${o.delivery_fee?`<small class="cell-note">Доставка ${money(o.delivery_fee)}</small>`:''}${o.transfer_fee?`<small class="cell-note">Комиссия за перевод +${money(o.transfer_fee)}</small>`:''}${o.balance_spent?`<small class="cell-note">Рублями ${money(o.balance_spent)} · К оплате ${money(orderPayable(o))}</small>`:''}</td><td class="order-receiving" data-label="Получение">${e(o.delivery)}${o.address?`<small class="cell-note order-destination">${e(o.address)}</small>`:''}</td><td class="order-status">${badge(o.status)}</td>${orderControls(o)}</tr>`).join('')}</tbody></table>${rows.length?'':all.length?empty():empty('Заказов пока нет','')}</div>${pag.footer}</section>`;
 }
 function operationRows(){
  const d=state.data,linked=new Set([...d.purchases,...(d.sales||[])].filter(p=>p.transaction_id).map(p=>'t'+p.transaction_id));
@@ -875,6 +880,9 @@ function dismissModal(){
  if(productCard&&!$('.catalog-drawer'))openProductCard(productCard.id);
  else closeModal();
 }
+function documentNeedsCloseButton(){
+ return $('.purchase-modal [data-document-kind="purchase"], .purchase-modal [data-document-kind="sale"]');
+}
 function openProductCard(id){
  const product=state.data.products.find(p=>p.id===id);
  if(!product){closeModal();return;}
@@ -931,8 +939,6 @@ function productModal(id){
  <input id="product-card-badge" name="card_badge" maxlength="32" value="${e(p.card_badge)}" placeholder="Например, Требует сборки" aria-describedby="product-card-badge-hint">
  <p id="product-card-badge-hint" class="field-hint">Пустое поле скрывает плашку.</p></div>
 
- <label for="product-flavors">Вкусы</label><textarea id="product-flavors" name="flavors" rows="4" maxlength="4050" aria-describedby="product-flavors-hint">${e((p.flavors||[]).join('\n'))}</textarea>
- <p id="product-flavors-hint" class="field-hint">Один вкус в строке. Количество и наценку по вкусам можно указать в закупке.</p>
  <p class="field-hint">Остатки поступают через документы закупки.</p>
  ${descriptionEditor(p.short_description,'product-short-description','Краткое описание','short_description')}${descriptionEditor(p.description,'product-description','Описание')}<label class="switch-row"><span><strong>Товар в работе</strong><small>Выключите, чтобы перенести в архив. Отзывы и история сохранятся.</small></span><input type="checkbox" class="switch" name="active" ${p.active?'checked':''}></label>${id?`<label class="switch-row"><span><strong>Показывать в боте</strong><small>Видимость не переносит товар в архив.</small></span><input type="checkbox" name="visible" ${p.visible?'checked':''} ${p.stock===0?'disabled':''}></label>`:''}${formActions(id?'Сохранить':'Добавить товар')}</form>`);
  const form=$('#product-form');form._photos=images;renderProductPhotos(form);
@@ -1163,9 +1169,11 @@ function purchaseModal(id,kind='purchase',editing=false){
  if(documentEditing)for(const item of purchaseDraft.items)if(item.flavors)item.flavors=editableDocumentFlavors(item);
  openModal(saved?`${label} #${saved.id}`:`Создание документа / ${label.toLocaleLowerCase('ru')}`,'',`
   <div class="purchase-layout" data-document-kind="${kind}">
-   <aside class="purchase-catalog">
+   <aside class="purchase-catalog"><details class="purchase-picker" ${innerWidth>760?'open':''}>
+    <summary>Добавить товары</summary>
     <label>Поиск категорий и товаров<input type="search" id="purchase-search" placeholder="Категория или товар…"></label>
     <div id="purchase-catalog-list"></div>
+   </details>
    </aside>
    <form id="purchase-form">
     <div class="purchase-actions">
@@ -1239,6 +1247,7 @@ function renderDocumentFlavors(item, locked){
   ${purchase&&!locked?`<div class="purchase-option-add">
     <label for="new-purchase-flavor">Новый вкус</label><input id="new-purchase-flavor" type="text" maxlength="80">
     <button type="button" class="button secondary" data-action="purchase-add-flavor" data-id="${item.product_id}">${icon('plus')}Добавить</button>
+    <button type="button" class="button secondary" data-action="purchase-bulk-flavors" data-id="${item.product_id}">Вставить список</button>
   </div>`:''}
  </div></td></tr>`;
 }
@@ -1264,11 +1273,27 @@ function addPurchaseFlavor(id){
  renderPurchaseRows();
  $(`[data-document-flavor="quantity"][data-index="${rows.length}"]`).focus();
 }
+function bulkPurchaseFlavors(id){
+ const currentDraft=purchaseDraft;
+ const item=currentDraft.items.find(item=>item.product_id===id);
+ if(!item||purchaseKind!=='purchase'||purchaseLocked())return;
+ openVariantBulk({
+  knownNames:documentProduct(item)?.flavors??[],
+  current:item.flavors??editableDocumentFlavors(item),
+  save(rows){
+   if(purchaseDraft!==currentDraft||!$('#purchase-form'))return;
+   item.flavors=rows;
+   item.quantity=rows.reduce((total,row)=>total+row.quantity,0);
+   renderPurchaseRows();
+   return $(`[data-action="purchase-bulk-flavors"][data-id="${id}"]`);
+  }
+ });
+}
 function renderPurchaseCatalog(){
  const query=($('#purchase-search')?.value||'').trim().toLocaleLowerCase('ru');
  const writeoff=purchaseKind==='writeoff';
  const all=state.data.products.filter(product=>product.active&&(!writeoff||product.stock>0));
- const directSearch=writeoff&&purchaseCategory===null&&query;
+ const directSearch=purchaseCategory===null&&query;
  const list=$('#purchase-catalog-list');
  if(purchaseCategory===null&&!directSearch){
   const categories=[...new Set([...state.data.categories,...all.map(product=>product.category)])];
@@ -1290,12 +1315,12 @@ function renderPurchaseRows(){
   const expanded=purchaseOptionsId===id;
   const hasOptions=Boolean(item.flavors)||!locked&&(purchaseKind==='purchase'||documentProduct(item)?.flavor_stock_tracked&&documentProduct(item)?.flavors.length);
   const name=hasOptions?`<button type="button" class="text-button purchase-option-link" data-action="purchase-options" data-id="${id}" aria-expanded="${expanded}">${e(item.name)} ${icon('chevron')}</button>`:`<strong>${e(item.name)}</strong>`;
-  return `<tr><td>${i+1}</td><td>${name}</td><td>${e(item.sku)}</td><td>шт.</td>
-    <td><input type="number" class="${item.flavors?'purchase-quantity-total':''}" data-purchase-quantity="${id}" aria-label="Количество ${e(item.name)}" min="1" max="1000000" step="1" required value="${item.quantity}" ${locked||item.flavors?'readonly':''}></td>
-    <td>${writeoff?money(item.cost):`<input type="number" data-purchase-cost="${id}" aria-label="${unit} ${e(item.name)}" min="0" max="100000000" step="1" required value="${item.cost}" ${locked?'readonly':''}>`}</td>
-    <td data-purchase-line="${id}">${money(item.quantity*item.cost)}</td><td>${locked?'':`<button type="button" class="icon-button danger" data-action="purchase-remove" data-id="${id}" aria-label="Убрать ${e(item.name)}">${icon('close')}</button>`}</td></tr>
+  return `<tr class="purchase-item-row"><td class="purchase-item-index">${i+1}</td><td class="purchase-item-name">${name}</td><td class="purchase-item-sku">${e(item.sku)}</td><td class="purchase-item-unit">шт.</td>
+    <td class="purchase-item-field" data-label="Количество"><input type="number" inputmode="numeric" class="${item.flavors?'purchase-quantity-total':''}" data-purchase-quantity="${id}" aria-label="Количество ${e(item.name)}" min="1" max="1000000" step="1" required value="${item.quantity}" ${locked||item.flavors?'readonly':''}></td>
+    <td class="purchase-item-field" data-label="${unit}">${writeoff?money(item.cost):`<input type="number" inputmode="numeric" data-purchase-cost="${id}" aria-label="${unit} ${e(item.name)}" min="0" max="100000000" step="1" required value="${item.cost}" ${locked?'readonly':''}>`}</td>
+    <td class="purchase-item-field" data-label="Итого" data-purchase-line="${id}">${money(item.quantity*item.cost)}</td><td class="purchase-item-remove">${locked?'':`<button type="button" class="icon-button danger" data-action="purchase-remove" data-id="${id}" aria-label="Убрать ${e(item.name)}">${icon('close')}</button>`}</td></tr>
     ${expanded&&hasOptions?renderDocumentFlavors(item,locked):''}`;
- }).join('')||'<tr><td colspan="8" class="purchase-empty">Выберите товары из списка слева</td></tr>';
+ }).join('')||'<tr><td colspan="8" class="purchase-empty">Выберите товары из каталога</td></tr>';
  updatePurchaseTotals();
 }
 function updatePurchaseTotals(){
@@ -1413,6 +1438,12 @@ document.addEventListener('click',async event=>{
    redrawProductCard();
    $$('[data-action="toggle-flavor-visibility"]').find(button=>button.dataset.value===value)?.focus({preventScroll:true});
   }
+  else if(action==='delete-product-variant'){
+   openModal('Удалить вариант?','',`<p>Вариант «${e(value)}» будет удалён из карточки товара.</p>
+    <form id="product-variant-delete-form" data-id="${id}">
+     <input type="hidden" name="name" value="${e(value)}">${formActions('Удалить вариант')}
+    </form>`);
+  }
   else if(action==='product-actions')productActionsModal();
   else if(action==='apply-product-action'){
    const buttons=$$('.catalog-bulk-actions button');
@@ -1496,11 +1527,12 @@ document.addEventListener('click',async event=>{
    $(`[data-action="purchase-options"][data-id="${id}"]`).focus({preventScroll:true});
   }
   else if(action==='purchase-add-flavor'){if(!purchaseLocked())addPurchaseFlavor(id);}
+  else if(action==='purchase-bulk-flavors')bulkPurchaseFlavors(id);
   else if(action==='purchase-remove'){if(purchaseLocked())return;purchaseDraft.items=purchaseDraft.items.filter(i=>i.product_id!==id);renderPurchaseRows();renderPurchaseCatalog();}
   else if(action==='purchase-tab'){for(const tab of ['items','payment']){document.getElementById('purchase-'+tab+'-panel').hidden=tab!==value;document.getElementById('purchase-tab-'+tab).setAttribute('aria-selected',String(tab===value));}}
   else if(action==='purchase-print'){$('#purchase-item-search').value='';renderPurchaseRows();window.print();}
   else if(action==='close-modal')dismissModal();
-  else if(action==='backdrop-close'&&event.target===el)dismissModal();
+  else if(action==='backdrop-close'&&event.target===el&&!documentNeedsCloseButton())dismissModal();
   else if(action==='open-nav')setNavigation(true,el);
   else if(action==='close-nav')setNavigation(false);
   else if(action==='content-tab')location.hash=value==='info'?'content':`content?tab=${value}`;
@@ -1669,8 +1701,17 @@ document.addEventListener('submit',async event=>{
   else if(form.id==='loyalty-settings-form'){
    await mutate('/settings/loyalty',{mode:b.mode,percent:b.percent===undefined?(state.data.loyalty||loyaltyDefaults).percent:Number(b.percent),maxSpendPercent:Number(b.maxSpendPercent)});
   }
+  else if(form.id==='product-variant-form'||form.id==='product-variant-delete-form'){
+   const removing=form.id==='product-variant-delete-form';
+   await mutate('/products/'+form.dataset.id+'/flavors',{name:b.name},removing?'DELETE':'POST',removing?'Вариант удалён':'Вариант добавлен');
+   if(removing)dismissModal();
+   else {
+    redrawProductCard();
+    $('#product-variant-name')?.focus({preventScroll:true});
+   }
+  }
   else if(form.id==='operation-delete-form'){const kind=form.dataset.kind;const route=stockDocuments[kind]?.route??(kind==='order'?'orders':'transactions');await api(`/${route}/${form.dataset.id}`,{method:'DELETE'});await refresh();closeModal();toast('Операция удалена');}
-  else if(form.id==='product-form'){for(const key of ['price','cost','stock','cashback_points'])if(key in b)b[key]=Number(b[key]);b.images=JSON.parse(b.images);b.flavors=b.flavors.split(/\r?\n/).map(name=>name.trim()).filter(Boolean);b.active=fd.has('active');const id=form.dataset.id;if(id)b.visible=fd.has('visible');await mutate(id?`/products/${id}`:'/products',b,id?'PATCH':'POST',id?'Товар обновлён':'Товар добавлен');dismissModal();}
+  else if(form.id==='product-form'){for(const key of ['price','cost','stock','cashback_points'])if(key in b)b[key]=Number(b[key]);b.images=JSON.parse(b.images);b.active=fd.has('active');const id=form.dataset.id;if(id)b.visible=fd.has('visible');await mutate(id?`/products/${id}`:'/products',b,id?'PATCH':'POST',id?'Товар обновлён':'Товар добавлен');dismissModal();}
   else if(form.id==='delete-category-form'){await api('/categories',{method:'DELETE',body:b});state.category='all';state.selected.clear();await refresh();closeModal();toast('Категория удалена');}
   else if(form.id==='category-order-form'){await mutate('/categories/order',{names:form._categories},'PATCH','Порядок категорий сохранён');closeModal();}
   else if(form.id==='category-form'){await mutate('/categories',b,'POST','Категория добавлена');closeModal();}
@@ -1784,7 +1825,7 @@ window.addEventListener('hashchange',event=>{
 });
 embeddedPhone?.addEventListener('change',()=>{if(state.user&&state.data){setNavigation(false);renderMain();}});
 document.addEventListener('keydown',event=>{
- if(event.key==='Escape'){if($('.modal'))dismissModal();else setNavigation(false);}
+ if(event.key==='Escape'){if($('.modal')){if(!documentNeedsCloseButton())dismissModal();}else setNavigation(false);}
  const modal=$('.modal');
  if(modal&&event.key==='Tab'){const nodes=$$('button:not([disabled]),a[href],input:not([disabled]),select,textarea,[tabindex="0"]',modal).filter(n=>n.offsetParent!==null);const first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===modal)){event.preventDefault();last?.focus();}else if(!event.shiftKey&&(document.activeElement===last||document.activeElement===modal)){event.preventDefault();first?.focus();}}
  if(event.key==='/'&&!modal&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){event.preventDefault();$('#table-search, #tg-catalog-search')?.focus();}

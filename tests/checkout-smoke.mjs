@@ -266,10 +266,12 @@ try {
   await page.bringToFront();await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await page.waitForFunction(()=>document.querySelector('#header-balance-value')?.textContent==='840');
   await admin.goto(base+'/#products');
   await admin.locator('[data-action="open-product"][data-id="1"]').click();
-  await admin.locator('[data-action="edit-product"]').click();
-  await admin.locator('#product-flavors').fill('Ягода\nМята\nЦитрус');
-  await admin.locator('#product-form [type=submit]').click();
-  await admin.locator('.catalog-drawer').waitFor();
+  for(const name of ['Ягода','Мята','Цитрус']){
+    const optionForm=admin.locator('#product-variant-form');
+    await optionForm.locator('[name=name]').fill(name);
+    await optionForm.getByRole('button',{name:'Добавить вариант'}).click();
+    await admin.getByRole('button',{name:'Удалить вариант: '+name,exact:true}).waitFor();
+  }
   await admin.locator('.catalog-drawer .modal-header button').click();
 
   await admin.setViewportSize({width:1280,height:900});
@@ -284,8 +286,20 @@ try {
   assert.equal(await purchaseQuantity.evaluate(input=>input.readOnly),true);
   await admin.locator('[data-action="purchase-options"][data-id="1"]').click();
   await admin.locator('[data-action="purchase-options"][data-id="1"]').click();
-  await admin.getByRole('spinbutton',{name:'Количество: Ягода',exact:true}).fill('1');
-  await admin.getByRole('spinbutton',{name:'Количество: Мята',exact:true}).fill('2');
+  await admin.getByRole('button',{name:'Вставить список',exact:true}).click();
+  const bulk=admin.getByRole('dialog',{name:'Массовый ввод вариантов'});
+  await bulk.getByRole('textbox').fill('Ягода 1\nМята 2\nБез запаса 1');
+  assert.equal(await bulk.locator('.variant-bulk-mark.known').count(),2);
+  assert.equal(await bulk.locator('.variant-bulk-mark.new').count(),1);
+  await bulk.getByRole('button',{name:/Сортировка/}).click();
+  assert.match(await bulk.locator('li').first().innerText(),/Без запаса/);
+  await bulk.getByRole('button',{name:/Сортировка/}).click();
+  assert.match(await bulk.locator('li').first().innerText(),/Ягода/);
+  await bulk.getByRole('button',{name:'Отмена',exact:true}).click();
+  await admin.getByRole('button',{name:'Вставить список',exact:true}).click();
+  await bulk.getByRole('textbox').fill('Ягода 1\nМята 2');
+  await bulk.getByRole('button',{name:'Сохранить',exact:true}).click();
+  assert.equal(await purchaseQuantity.inputValue(),'3');
   await admin.getByRole('spinbutton',{name:'Наценка: Ягода',exact:true}).fill('100');
   await admin.getByRole('spinbutton',{name:'Наценка: Мята',exact:true}).fill('-50');
   await admin.getByLabel('Новый вкус',{exact:true}).fill('Арбуз');
@@ -309,7 +323,7 @@ try {
   assert.equal(await flavors.getByText(/^В наличии/).count(),0);
   assert.ok(await flavors.evaluate(el=>el.previousElementSibling.matches('.product-description')));
   const rows=flavors.locator('.product-flavor-row');
-  assert.deepEqual(await rows.locator('strong').allTextContents(),['Ягода','Мята','Цитрус','Арбуз','Без выбора вкуса']);
+  assert.deepEqual(await rows.locator('strong').allTextContents(),['Ягода','Мята','Без выбора вкуса']);
   assert.equal(await page.locator('#product-add').count(),0);
   assert.ok(await flavors.evaluate(el=>el.scrollWidth<=el.clientWidth));
   await flavors.screenshot({path:'/tmp/gas-product-flavors.png'});
@@ -319,10 +333,8 @@ try {
   await rows.nth(1).locator('[data-cart-change="1"]').click();
   await rows.nth(1).locator('[data-cart-change="1"]').click();
   assert.equal(await rows.nth(1).locator('[data-cart-change="1"]').isDisabled(),true);
-  assert.equal(await rows.nth(2).locator('[data-cart-change="1"]').isDisabled(),true);
   await rows.nth(1).locator('[data-cart-change="-1"]').click();
   assert.equal(await rows.nth(1).locator('[data-cart-change="1"]').isEnabled(),true);
-  assert.equal(await rows.nth(2).locator('[data-cart-change="1"]').isDisabled(),true);
   await page.locator('#product-cart').click();
   await page.reload();
   await page.locator('#cart-tab').click();

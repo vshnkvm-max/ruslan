@@ -63,6 +63,7 @@ function imageValue(value, allowLegacy=false) {
 }
 
 export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',profileBotToken=process.env.PROFILE_BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend}={}) {
+  orderBotToken=orderBotToken.trim();
   const profileToken=botToken||profileBotToken;
   const db=openDatabase(dbPath);
   const productImages=createProductImages(db,imageValue,fail);
@@ -335,6 +336,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           const b=await body(req);
           const {managerTelegramId,managerTelegramUsername}=getSettings('shop');
           const result=storefrontOrders.create(b);
+          if(!result.repeated)void notifier.flush().catch(()=>console.warn('[Бот заказов] Не удалось обработать очередь уведомлений.'));
           if(result.order.status!=='cancelled'){
             if(managerTelegramId)result.order.manager_telegram_id=managerTelegramId;
             const linked=managerTelegramId && adminBotId
@@ -463,6 +465,33 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           else option.visible=false;
           writeProductFlavors(db,id,inventory);
           return json(res,200,{ok:true});
+        }
+        const productVariants=path.match(/^\/api\/products\/(\d+)\/flavors$/);
+        if(productVariants&&['POST','DELETE'].includes(method)){
+          const {name}=await body(req);
+          if(getAdminSession(req)?.token!==session.token)fail(401,'Войдите в аккаунт администратора.');
+          const id=Number(productVariants[1]),variant=flavorName(name,str,fail);
+          const saved=db.prepare('SELECT stock,flavors,flavor_details FROM products WHERE id=? AND deleted=0').get(id);
+          if(!saved)fail(404,'Товар не найден.');
+          const inventory=readProductFlavors(saved);
+          if(method==='POST'){
+            if([...inventory.flavors.keys()].some(name=>flavorKey(name)===flavorKey(variant)))fail(409,'Вариант с таким названием уже есть.');
+            if(inventory.flavors.size>=50)fail(400,'Можно добавить до 50 вариантов.');
+            if(!inventory.flavors.size)inventory.tracked=true;
+            inventory.flavors.set(variant,{name:variant,stock:0,markup:0,...(!inventory.tracked?{awaiting_stock:true}:{})});
+          }else{
+            const option=inventory.flavors.get(variant);
+            if(!option)fail(404,'Вариант не найден.');
+            if(option.stock)fail(409,'Сначала спишите остаток варианта.');
+            const ordered=db.prepare('SELECT 1 FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.product_id=? AND i.stock_flavor=? AND o.deleted=0 LIMIT 1').get(id,variant);
+            const documented=['purchases','sales','writeoffs'].some(table=>db.prepare(`SELECT 1 FROM ${table} d,
+              json_each(d.items) item, json_each(item.value,'$.flavors') flavor WHERE d.deleted=0
+              AND json_extract(item.value,'$.product_id')=? AND json_extract(flavor.value,'$.name')=? LIMIT 1`).get(id,variant));
+            if(ordered||documented)fail(409,'Вариант есть в истории заказа или документа. Его можно скрыть.');
+            inventory.flavors.delete(variant);
+          }
+          writeProductFlavors(db,id,inventory);
+          return json(res,method==='POST'?201:200,{ok:true});
         }
         const match=path.match(/^\/api\/(products|customers|orders|reviews|banners)\/(\d+)$/);
         if(match) {

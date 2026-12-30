@@ -1,4 +1,5 @@
 import { animateAdmin, escapeHtml as e, units } from './admin-report-view.js';
+import { openVariantBulk } from './variant-bulk.js';
 
 const keys=[
   ['1','1'],['2','2'],['3','3'],['+','+'],
@@ -19,7 +20,7 @@ export function createQuantitySheet() {
     const variants=line.variants?.map(option=>({...option}));
     const index=variants?.findIndex(option=>option.quantity>0)??-1;
     edit={
-      line:{...line,variants},save,limit,active,
+      line:{...line,variants},save,limit,active,kind,
       index:Math.max(index,0),price:numbers(line.unit),quantity:numbers(line.quantity)
     };
     if(variants)edit.quantity=numbers(variants[edit.index].quantity);
@@ -28,6 +29,7 @@ export function createQuantitySheet() {
     content.innerHTML=`
       ${variants?`<label class="entry-variant">Вариант<select id="entry-variant">${variants.map((option,i)=>
         `<option value="${i}" ${i===edit.index?'selected':''}>${e(option.name??'Без варианта')}</option>`).join('')}</select></label>`:''}
+      ${kind==='purchase'?'<button type="button" class="admin-secondary" data-entry-bulk>Вставить список вариантов</button>':''}
       <div class="entry-fields" role="group" aria-label="Поля позиции">
         ${price?field('price',price):''}
         ${field('quantity','Количество')}
@@ -109,19 +111,23 @@ export function createQuantitySheet() {
     return true;
   }
 
-  function commit() {
+  function readPrice() {
     const price=calculate(edit.price);
     if(!Number.isSafeInteger(price)||price<0||price>maximumUnit){
       showError('Укажи цену от 0 до '+units(maximumUnit)+' ₽.');
       selectField('price',false);
-      return;
+      return false;
     }
+    edit.line.unit=price;
+    return true;
+  }
+  function commit() {
+    if(!readPrice())return;
     if(!readQuantity())return;
     if(edit.line.variants?.reduce((sum,option)=>sum+option.quantity,0)>maximumQuantity){
       showError('Общее количество не может быть больше '+units(maximumQuantity)+'.');
       return;
     }
-    edit.line.unit=price;
     const focusTarget=edit.save(edit.line);
     sheet.close();
     focusTarget?.focus({preventScroll:true});
@@ -140,11 +146,29 @@ export function createQuantitySheet() {
   }
 
   sheet.addEventListener('click',event=>{
-    if(event.target===sheet||event.target.closest('#entry-close')){sheet.close();return;}
+    if(event.target.closest('#entry-close')||event.target===sheet&&!['purchase','sale'].includes(edit?.kind)){sheet.close();return;}
+    if(event.target.closest('[data-entry-bulk]')){
+      if(!readPrice()||!readQuantity())return;
+      const current=edit;
+      openVariantBulk({
+        knownNames:current.line.product.flavor_options.map(option=>option.name),
+        current:current.line.variants??[],
+        save(rows){
+          if(edit!==current)return;
+          const target=current.save({...current.line,variants:rows});
+          sheet.close();
+          return target;
+        }
+      });
+      return;
+    }
     const field=event.target.closest('[data-entry-field]');
     if(field)selectField(field.dataset.entryField);
     const key=event.target.closest('[data-key]');
     if(key)enterKey(key.dataset.key);
+  });
+  sheet.addEventListener('cancel',event=>{
+    if(['purchase','sale'].includes(edit?.kind))event.preventDefault();
   });
   sheet.addEventListener('change',event=>{
     if(event.target.id!=='entry-variant')return;

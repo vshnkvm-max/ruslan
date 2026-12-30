@@ -204,7 +204,7 @@ test('purchases stock and price flavors independently and reverse only the recor
   const draft = await request('/purchases','POST',purchase,true);
   assert.equal(draft.status,201);
   assert.equal(stock(id),1);
-  assert.deepEqual(await stocks(),[['Мята',0,30],['Арбуз',0,-20]]);
+  assert.deepEqual(await stocks(),[]);
   const path = '/purchases/'+draft.data.id;
   const posted = {...purchase,posted:true};
   assert.equal((await request(path,'PATCH',posted,true)).status,200);
@@ -225,7 +225,7 @@ test('purchases stock and price flavors independently and reverse only the recor
   const bought=await buy([mint,melon,{product_id:id,quantity:1,price:200}]);
   assert.equal(bought.status,201);
   assert.equal(bought.data.order.total,840);
-  assert.deepEqual(await stocks(),[['Мята',0,30],['Арбуз',4,-20]]);
+  assert.deepEqual(await stocks(),[['Арбуз',4,-20]]);
   assert.equal((await catalog()).unassigned_stock,0);
   assert.equal((await request(path,'DELETE',undefined,true)).status,409);
   const cancel = status => request('/orders/'+bought.data.order.id,'PATCH',{status},true);
@@ -237,11 +237,11 @@ test('purchases stock and price flavors independently and reverse only the recor
   const sale=await request('/sales','POST',{customer:'Покупатель',paid:0,posted:true,request_key:randomUUID(),
     items:[{product_id:id,quantity:5,price:180,flavors:[{name:'Арбуз',quantity:5}]}]},true);
   assert.equal(sale.status,201);
-  assert.deepEqual(await stocks(),[['Мята',2,30],['Арбуз',0,-20]]);
+  assert.deepEqual(await stocks(),[['Мята',2,30]]);
   assert.equal((await request('/sales/'+sale.data.id,'DELETE',undefined,true)).status,200);
   assert.equal((await request(path,'DELETE',undefined,true)).status,200);
   assert.equal(stock(id),1);
-  assert.deepEqual(await stocks(),[['Мята',0,30],['Арбуз',0,-20]]);
+  assert.deepEqual(await stocks(),[]);
 });
 
 test('validates and preserves the meeting date in the order, history and manager notification', async () => {
