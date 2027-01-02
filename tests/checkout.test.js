@@ -205,6 +205,10 @@ test('purchases stock and price flavors independently and reverse only the recor
   assert.equal(draft.status,201);
   assert.equal(stock(id),1);
   assert.deepEqual(await stocks(),[]);
+  const hideEmptyMint=()=>request('/products/'+id+'/flavors','PATCH',{name:'Мята'},true);
+  const adminFlavors=async()=> (await request('/bootstrap','GET',undefined,true)).data.products.find(item=>item.id===id).flavor_options;
+  assert.equal((await hideEmptyMint()).status,200);
+  assert.equal((await adminFlavors()).find(option=>option.name==='Мята').hide_empty,true);
   const path = '/purchases/'+draft.data.id;
   const posted = {...purchase,posted:true};
   assert.equal((await request(path,'PATCH',posted,true)).status,200);
@@ -215,6 +219,8 @@ test('purchases stock and price flavors independently and reverse only the recor
   assert.equal(document.items[0].quantity,7);
   assert.equal(document.total,420);
   assert.deepEqual(await stocks(),[['Мята',2,30],['Арбуз',5,-20]]);
+  assert.equal((await hideEmptyMint()).status,409);
+  assert.equal((await adminFlavors()).find(option=>option.name==='Мята').hide_empty,undefined);
 
   const mint={product_id:id,flavor:'Мята',quantity:2,price:230};
   const melon={product_id:id,flavor:'Арбуз',quantity:1,price:180};

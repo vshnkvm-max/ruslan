@@ -193,10 +193,15 @@ export function createDocumentSheet({api, data, afterChange}) {
         </div>
         ${showVariants?`<details ${previouslyOpen.has(String(id))||line.variants&&line.variants.every(option=>!option.quantity)?'open':''}>
           <summary>Вкусы ${line.variants?`· ${line.variants.length}`:''}</summary>
-          ${line.variants?.map((option,index)=>`<div class="variant-line">
+          ${line.variants?.map((option,index)=>`<div class="variant-line" data-flavor-row>
             <div>${e(option.name??'Без вкуса')}${option.stock!==null?`<small>На складе ${units(option.stock)} шт.</small>`:''}</div>
             ${stepper(option.quantity,'Количество '+(option.name??'без вкуса'), 'data-variant',`data-index="${index}"`)}
             ${purchase?`<label class="variant-markup">Наценка, ₽<input type="number" inputmode="text" min="-100000000" max="100000000" value="${option.markup}" data-field="markup" data-variant data-index="${index}"></label>`:''}
+            ${purchase?`<div class="compact-flavor-actions">
+              <button type="button" class="admin-secondary" data-edit-flavor aria-label="Изменить количество: ${e(option.name)}">${adminIcon('edit')}</button>
+              <button type="button" class="admin-secondary" data-remove-flavor="${index}" aria-label="Убрать из закупки: ${e(option.name)}"
+                ${line.product.flavor_options.some(flavor=>flavor.name===option.name&&flavor.stock!==0)?'disabled':''}>${adminIcon('remove')}</button>
+            </div>`:''}
           </div>`).join('')??''}
           ${purchase?`<div class="variant-add"><input aria-label="Название нового вкуса" maxlength="80" placeholder="Новый вкус"><button type="button" data-add-variant aria-label="Добавить вкус">+</button></div>
             <button type="button" class="admin-secondary" data-line-bulk>Вставить список вкусов</button>`:''}
@@ -330,6 +335,17 @@ export function createDocumentSheet({api, data, afterChange}) {
       }});
     }
     if(button.hasAttribute('data-edit-line'))editProduct(id);
+    if(button.hasAttribute('data-edit-flavor')){
+      const input=button.closest('[data-flavor-row]').querySelector('[data-field="quantity"]');
+      input?.focus();input?.select();
+    }
+    if(button.hasAttribute('data-remove-flavor')&&!button.disabled){
+      const line=draft.lines.get(id);
+      line.variants=line.variants.filter((_,index)=>index!==Number(button.dataset.removeFlavor));
+      if(!line.variants.length){line.variants=null;line.quantity=0;}
+      renderLines();
+      content.querySelector(`[data-line="${id}"] .variant-add input`)?.focus({preventScroll:true});
+    }
     if(button.hasAttribute('data-remove')){
       draft.lines.delete(id);renderLines();
     }

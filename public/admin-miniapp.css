@@ -523,6 +523,9 @@ body:has(.admin-sheet[open]) { overflow: hidden; }
 .line-count { display: grid; align-items: center; min-height: 44px; color: var(--muted); }
 .variant-markup { grid-column: 2; }
 .variant-line { align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.compact-flavor-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.compact-flavor-actions button { min-width: 40px; padding-inline: 8px; }
+.compact-flavor-actions button:disabled { opacity: .4; }
 .variant-add { display: flex; align-items: center; gap: 5px; margin-top: 8px; }
 .variant-add button { height: 44px; border: 0; }
 .line-total { margin-top: 8px; font-weight: 660; text-align: right; }

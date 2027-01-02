@@ -113,12 +113,13 @@ test('a successful Telegram test retries pending orders after the manager opens 
   f.db.prepare("INSERT INTO orders(id,customer_id,status,delivery,address,created_at) VALUES (1,1,'new','','','now')").run();
   f.db.prepare('INSERT INTO order_notifications(order_id,messages) VALUES (1,?)').run(JSON.stringify(['Заказ #1']));
   let canWrite=false;
-  const sent=[];
-  const notifier=createOrderNotifier(f.db,{token,getManagerChatId:()=> '101',fetchImpl:async (url,options)=>{
+  const sent=[], contacts=[];
+  const notifier=createOrderNotifier(f.db,{token,getManagerChatId:()=> '101',
+    onManagerChat:(chat,username)=>contacts.push({chat,username}),fetchImpl:async (url,options)=>{
     if(url.endsWith('/getMe'))return Response.json({ok:true,result:{username:'test_admin_bot'}});
     if(!canWrite)return Response.json({ok:false,error_code:403},{status:403});
     sent.push(JSON.parse(options.body));
-    return Response.json({ok:true,result:{message_id:sent.length}});
+    return Response.json({ok:true,result:{message_id:sent.length,chat:{id:101,type:'private',username:'test_manager'}}});
   }});
   try{
     await notifier.flush();
@@ -130,6 +131,7 @@ test('a successful Telegram test retries pending orders after the manager opens 
     assert.equal(sent.length,2);
     assert.equal(sent[1].chat_id,'101');
     assert.match(sent[1].text,/^Заказ #1/);
+    assert.deepEqual(contacts,[{chat:'101',username:'test_manager'},{chat:'101',username:'test_manager'}]);
     assert.ok(f.db.prepare('SELECT delivered_at FROM order_notifications').get().delivered_at);
   } finally {notifier.stop();f.close();}
 });

@@ -270,8 +270,10 @@ try {
     const optionForm=admin.locator('#product-variant-form');
     await optionForm.locator('[name=name]').fill(name);
     await optionForm.getByRole('button',{name:'Добавить вкус'}).click();
-    await admin.getByRole('button',{name:'Удалить вкус: '+name,exact:true}).waitFor();
+    await admin.getByRole('button',{name:'Убрать вкус: '+name,exact:true}).waitFor();
   }
+  await admin.getByRole('button',{name:'Убрать вкус: Цитрус',exact:true}).click();
+  await admin.getByRole('button',{name:'Убрать вкус: Цитрус',exact:true}).waitFor({state:'detached'});
   await admin.locator('.catalog-drawer .modal-header button').click();
 
   await admin.setViewportSize({width:1280,height:900});

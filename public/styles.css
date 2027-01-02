@@ -770,12 +770,6 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
 .tg-product-facts li > span { min-width: 0; }
 .tg-product-facts li > strong { flex: none; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tg-product-facts :is(small,time) { display: block; color: var(--muted); font-size: 12px; }
-.tg-option-toggle { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; margin-left: -6px; border-radius: 8px; }
-.tg-option-toggle:hover { background: var(--raised); }
-.tg-option-status { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; }
-.tg-option-status .icon { width: 16px; height: 16px; }
-.tg-option-status.available { background: #233a34; color: #9ce0bd; }
-.tg-option-status.out { background: #442d36; color: #fac1c9; }
 .tg-product-history .incoming { color: #9ce0bd; }
 .tg-product-reviews li { display: grid; grid-template-columns: minmax(0,1fr) auto; padding-block: 10px; }
 .tg-product-reviews li > strong { color: #ffd18a; }
@@ -1568,6 +1562,11 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
 .purchase-option-add { flex-wrap: wrap; }
 .purchase-option-add [data-action="purchase-bulk-flavors"] { margin-inline-start: auto; }
 .tg-product-facts .product-variant-remove { flex: 0 0 40px; min-height: 40px; }
+.purchase-option-grid.editable-options { grid-template-columns: minmax(0, 1fr) 88px 100px auto; }
+.purchase-flavor-actions { display: flex; gap: 4px; }
+.purchase-flavor-actions .icon-button { min-width: 32px; width: 32px; height: 36px; }
+.tg-product-facts .product-variant-remove:disabled,
+.purchase-flavor-actions button:disabled { opacity: .4; cursor: default; }
 .product-variant-add {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;
@@ -1623,6 +1622,7 @@ body .catalog-panel .catalog-table-row:has([data-select]:checked) { background: 
   .purchase-items-table .purchase-options { display: block; margin-bottom: 12px; }
   .purchase-items-table .purchase-options td { display: block; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
   .purchase-option-grid { grid-template-columns: minmax(0, 1fr) minmax(54px, 70px) minmax(65px, 80px); gap: 8px; }
+  .purchase-option-grid.editable-options { grid-template-columns: minmax(0, 1fr) 53px 62px auto; gap: 6px; }
   .purchase-option-grid.sale-options { grid-template-columns: minmax(0, 1fr) 76px; }
   .purchase-option-add [data-action="purchase-bulk-flavors"] { margin-inline-start: 0; width: 100%; }
   .purchase-option-add #new-purchase-flavor { min-width: 0; flex: 1 1 96px; }

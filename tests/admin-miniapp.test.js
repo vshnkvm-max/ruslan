@@ -37,6 +37,21 @@ test('inventory reports group calendar periods in Moscow and count linked sales 
   assert.equal(inventoryReport(data,'month','2024-02-29').labels.length,29);
 });
 
+test('completed orders use the Moscow completion day and legacy orders use the scheduled pickup', () => {
+  const created_at='2026-12-31T12:00:00.000Z';
+  const order={status:'completed',created_at,meeting_date:'2027-01-01',total:1500,items:[{quantity:1,cost:500}]};
+  const data={products:[],transactions:[],sales:[],orders:[
+    {...order,completed_at:'2027-01-01T21:15:00.000Z'},
+    {...order,completed_at:created_at},
+    {...order,status:'accepted'}
+  ]};
+  assert.equal(inventoryReport(data,'day','2026-12-31').metrics.revenue,0);
+  assert.equal(inventoryReport(data,'day','2027-01-01').metrics.revenue,1500);
+  const actual=inventoryReport(data,'day','2027-01-02');
+  assert.deepEqual(actual.metrics,{revenue:1500,cost:500,profit:1000,average:1500});
+  assert.equal(actual.buckets[0].revenue,1500);
+});
+
 const storefrontToken='1010000002:test-storefront';
 const password='miniapp-test-password';
 function insertAdmin(db) {

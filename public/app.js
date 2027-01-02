@@ -1,5 +1,5 @@
 import { enableReviewPhotoViewer } from './review-photo.js';
-import { documentDay, documentParties, documentTimestamp } from './document-dates.js';
+import { documentDay, documentParties, documentTimestamp, orderRevenueTimestamp } from './document-dates.js';
 import { deliveryDefaults } from './checkout-delivery.js';
 import { openVariantBulk } from './variant-bulk.js';
 import { loyaltyDefaults, orderCashback } from './checkout-loyalty.js';
@@ -616,7 +616,7 @@ function operationRows(){
   ...d.purchases.map(p=>({key:'p'+p.id,id:p.id,kind:'purchase',label:'Закупка',description:'Закупка #'+p.id,party:p.supplier,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:documentTimestamp(p),document_date:p.document_date,action:'purchase-open',source:'purchase'})),
   ...(d.sales||[]).map(p=>({key:'s'+p.id,id:p.id,kind:'sale',label:'Продажа',description:'Продажа #'+p.id,party:p.customer,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:documentTimestamp(p),document_date:p.document_date,action:'sale-open',source:'sale'})),
   ...(d.writeoffs||[]).map(p=>({key:'w'+p.id,id:p.id,kind:'writeoff',label:'Списание',description:'Списание #'+p.id,party:p.reason,amount:p.total,status:p.posted?'Проведён':'Черновик',created_at:p.created_at,action:'writeoff-open',source:'writeoff'})),
-  ...d.orders.map(o=>({key:'o'+o.id,id:o.id,kind:'sale',label:'Продажа',description:'Продажа / заказ #'+o.id,party:o.customer_name,amount:orderPayable(o),status:statusLabels[o.status],created_at:o.created_at,action:'order-detail',source:'order'})),
+  ...d.orders.map(o=>({key:'o'+o.id,id:o.id,kind:'sale',label:'Продажа',description:'Продажа / заказ #'+o.id,party:o.customer_name,amount:orderPayable(o),status:statusLabels[o.status],created_at:o.status==='completed'?orderRevenueTimestamp(o):o.created_at,action:'order-detail',source:'order'})),
   ...d.transactions.filter(t=>!String(t.id).startsWith('o')&&!linked.has(t.id)).map(t=>({key:t.id,id:Number(String(t.id).slice(1)),kind:['Продажа','Продажи'].includes(t.category)?'sale':t.category==='Списание'?'writeoff':'other',label:t.category==='Списание'?'Списание':['Продажа','Продажи'].includes(t.category)?'Продажа':'Операция',description:t.description,party:t.category,amount:t.amount,status:'Записано',created_at:t.created_at,action:'operation-detail',source:'transaction'}))
  ].sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.key.localeCompare(a.key));
 }
@@ -935,6 +935,7 @@ function productModal(id){
  <label>Название<input name="name" value="${e(p.name)}" required maxlength="200"></label>
  <label>Категория<input name="category" aria-label="Категория" value="${e(p.category)}" list="categories" maxlength="80" placeholder="Без категории"><datalist id="categories">${(state.data.categories||[]).map(c=>`<option value="${e(c)}">`).join('')}</datalist></label>
  <div class="form-grid three"><label>Цена, ₽<input name="price" type="number" min="0" max="100000000" step="1" required value="${p.price}"></label><label>Закупка, ₽<input name="cost" type="number" min="0" max="100000000" step="1" required value="${p.cost}"></label><label>Кэшбек, баллы<input name="cashback_points" type="number" min="0" max="1000000" step="1" required value="${p.cashback_points??0}"></label></div>
+ <label>Сортировка<input name="sort_order" type="number" min="0" max="1000000" step="1" inputmode="numeric" required value="${p.sort_order}"><small>Чем меньше число, тем выше товар в ручном порядке.</small></label>
  <div><label for="product-card-badge">Плашка на карточке</label>
  <input id="product-card-badge" name="card_badge" maxlength="32" value="${e(p.card_badge)}" placeholder="Например, Требует сборки" aria-describedby="product-card-badge-hint">
  <p id="product-card-badge-hint" class="field-hint">Пустое поле скрывает плашку.</p></div>
@@ -1235,13 +1236,19 @@ function editableDocumentFlavors(item){
 function renderDocumentFlavors(item, locked){
  const rows=item.flavors??editableDocumentFlavors(item);
  const purchase=purchaseKind==='purchase';
+ const canEdit=purchase&&!locked;
+ const stockByFlavor=new Map(documentProduct(item)?.flavor_options.map(option=>[option.name,option.stock]));
  return `<tr id="purchase-options-${item.product_id}" class="purchase-options"><td colspan="8"><div class="purchase-options-panel">
-  ${rows.length?`<div class="purchase-option-grid ${purchase?'':'sale-options'}">
-    <strong>Название</strong><strong>Кол-во</strong>${purchase?'<strong>Наценка ±, ₽</strong>':''}
+  ${rows.length?`<div class="purchase-option-grid ${canEdit?'editable-options':purchase?'':'sale-options'}">
+    <strong>Название</strong><strong>Кол-во</strong>${purchase?'<strong>Наценка ±, ₽</strong>':''}${canEdit?'<strong class="sr-only">Действия</strong><span aria-hidden="true"></span>':''}
     ${rows.map((row,index)=>{
      const name=row.name??'Без выбора вкуса';
      return `<span>${e(name)}</span><input type="number" min="0" max="1000000" step="1" value="${row.quantity}" aria-label="Количество: ${e(name)}" data-document-flavor="quantity" data-index="${index}" ${locked?'readonly':''}>
-       ${purchase?`<input type="number" min="-100000000" max="100000000" step="1" value="${row.markup}" aria-label="Наценка: ${e(name)}" data-document-flavor="markup" data-index="${index}" ${locked?'readonly':''}>`:''}`;
+       ${purchase?`<input type="number" min="-100000000" max="100000000" step="1" value="${row.markup}" aria-label="Наценка: ${e(name)}" data-document-flavor="markup" data-index="${index}" ${locked?'readonly':''}>`:''}
+       ${canEdit?`<div class="purchase-flavor-actions">
+         <button type="button" class="icon-button secondary" data-action="purchase-edit-flavor" data-id="${item.product_id}" data-value="${index}" aria-label="Изменить количество: ${e(name)}">${icon('edit')}</button>
+         <button type="button" class="icon-button danger" data-action="purchase-remove-flavor" data-id="${item.product_id}" data-value="${index}" aria-label="Убрать из закупки: ${e(name)}" ${stockByFlavor.has(row.name)&&stockByFlavor.get(row.name)!==0?'disabled':''}>${icon('trash')}</button>
+       </div>`:''}`;
     }).join('')}
   </div>`:''}
   ${purchase&&!locked?`<div class="purchase-option-add">
@@ -1431,18 +1438,13 @@ document.addEventListener('click',async event=>{
    if(!visibility)state.selected.delete(id);
    redrawProductCard();
   }
-  else if(action==='toggle-flavor-visibility'){
+  else if(action==='hide-empty-flavor'){
+   if(el.disabled)return;
    el.disabled=true;
-   const visible=el.getAttribute('aria-pressed')!=='true';
-   await mutate(`/products/${id}/flavor-visibility`,{name:value,visible},'PATCH',visible?'Опция показана':'Опция скрыта');
+   try{await api(`/products/${id}/flavors`,{method:'PATCH',body:{name:value}});await refresh();}
+   finally{el.disabled=false;}
    redrawProductCard();
-   $$('[data-action="toggle-flavor-visibility"]').find(button=>button.dataset.value===value)?.focus({preventScroll:true});
-  }
-  else if(action==='delete-product-variant'){
-   openModal('Удалить вкус?','',`<p>Вкус «${e(value)}» будет удалён из карточки товара.</p>
-    <form id="product-variant-delete-form" data-id="${id}">
-     <input type="hidden" name="name" value="${e(value)}">${formActions('Удалить вкус')}
-    </form>`);
+   $('#product-variant-name')?.focus({preventScroll:true});
   }
   else if(action==='product-actions')productActionsModal();
   else if(action==='apply-product-action'){
@@ -1528,6 +1530,19 @@ document.addEventListener('click',async event=>{
   }
   else if(action==='purchase-add-flavor'){if(!purchaseLocked())addPurchaseFlavor(id);}
   else if(action==='purchase-bulk-flavors')bulkPurchaseFlavors(id);
+  else if(action==='purchase-edit-flavor'){
+   const input=$(`[data-document-flavor="quantity"][data-index="${Number(value)}"]`);
+   input?.focus();input?.select();
+  }
+  else if(action==='purchase-remove-flavor'){
+   if(purchaseLocked()||el.disabled)return;
+   const item=purchaseDraft.items.find(row=>row.product_id===id);
+   const rows=item.flavors??editableDocumentFlavors(item);
+   item.flavors=rows.filter((_,index)=>index!==Number(value));
+   item.quantity=item.flavors.reduce((total,row)=>total+row.quantity,0);
+   renderPurchaseRows();
+   $('#new-purchase-flavor')?.focus({preventScroll:true});
+  }
   else if(action==='purchase-remove'){if(purchaseLocked())return;purchaseDraft.items=purchaseDraft.items.filter(i=>i.product_id!==id);renderPurchaseRows();renderPurchaseCatalog();}
   else if(action==='purchase-tab'){for(const tab of ['items','payment']){document.getElementById('purchase-'+tab+'-panel').hidden=tab!==value;document.getElementById('purchase-tab-'+tab).setAttribute('aria-selected',String(tab===value));}}
   else if(action==='purchase-print'){$('#purchase-item-search').value='';renderPurchaseRows();window.print();}
@@ -1701,17 +1716,25 @@ document.addEventListener('submit',async event=>{
   else if(form.id==='loyalty-settings-form'){
    await mutate('/settings/loyalty',{mode:b.mode,percent:b.percent===undefined?(state.data.loyalty||loyaltyDefaults).percent:Number(b.percent),maxSpendPercent:Number(b.maxSpendPercent)});
   }
-  else if(form.id==='product-variant-form'||form.id==='product-variant-delete-form'){
-   const removing=form.id==='product-variant-delete-form';
-   await mutate('/products/'+form.dataset.id+'/flavors',{name:b.name},removing?'DELETE':'POST',removing?'Вкус удалён':'Вкус добавлен');
-   if(removing)dismissModal();
-   else {
-    redrawProductCard();
-    $('#product-variant-name')?.focus({preventScroll:true});
-   }
+  else if(form.id==='product-variant-form'){
+   await mutate('/products/'+form.dataset.id+'/flavors',{name:b.name},'POST','Вкус добавлен');
+   redrawProductCard();
+   $('#product-variant-name')?.focus({preventScroll:true});
   }
   else if(form.id==='operation-delete-form'){const kind=form.dataset.kind;const route=stockDocuments[kind]?.route??(kind==='order'?'orders':'transactions');await api(`/${route}/${form.dataset.id}`,{method:'DELETE'});await refresh();closeModal();toast('Операция удалена');}
-  else if(form.id==='product-form'){for(const key of ['price','cost','stock','cashback_points'])if(key in b)b[key]=Number(b[key]);b.images=JSON.parse(b.images);b.active=fd.has('active');const id=form.dataset.id;if(id)b.visible=fd.has('visible');await mutate(id?`/products/${id}`:'/products',b,id?'PATCH':'POST',id?'Товар обновлён':'Товар добавлен');dismissModal();}
+  else if(form.id==='product-form'){
+   for(const key of ['price','cost','stock','cashback_points','sort_order'])if(key in b)b[key]=Number(b[key]);
+   b.images=JSON.parse(b.images);
+   b.active=fd.has('active');
+   const id=Number(form.dataset.id);
+   const previous=state.data.products.find(product=>product.id===id);
+   if(id)b.visible=fd.has('visible');
+   await api(id?`/products/${id}`:'/products',{method:id?'PATCH':'POST',body:b});
+   if(b.sort_order!==(previous?.sort_order??100)){state.productSort='manual';state.pageNumber=1;}
+   await refresh();
+   dismissModal();
+   toast(id?'Товар обновлён':'Товар добавлен');
+  }
   else if(form.id==='delete-category-form'){await api('/categories',{method:'DELETE',body:b});state.category='all';state.selected.clear();await refresh();closeModal();toast('Категория удалена');}
   else if(form.id==='category-order-form'){await mutate('/categories/order',{names:form._categories},'PATCH','Порядок категорий сохранён');closeModal();}
   else if(form.id==='category-form'){await mutate('/categories',b,'POST','Категория добавлена');closeModal();}

@@ -95,24 +95,18 @@ export function renderCatalogResults(data,route,view,{icon,artwork,selection}) {
 }
 
 function renderOptions(product,{icon}) {
-  const variants=product.flavor_options??[];
-  const items=variants.length
-    ? [...variants,...(product.unassigned_stock>0?[{name:'Без вкуса',stock:product.unassigned_stock}]:[])]
-    : [{name:'Общий остаток',stock:product.stock}];
-  return `<ul class="tg-product-facts">${items.map((item,index)=>{
-    const {name,stock}=item;
-    const visible=item.visible!==false;
-    return `<li>
-      ${index<variants.length?`<button type="button" class="tg-option-toggle" data-action="toggle-flavor-visibility" data-id="${product.id}" data-value="${e(name)}" aria-label="Видимость: ${e(name)}" aria-pressed="${visible}" title="${visible?'Скрыть':'Показать'}">
-        <span class="tg-option-status ${visible?'available':'out'}" aria-hidden="true">${icon(visible?'check':'close')}</span>
-      </button>`:''}
-      <span>${e(name)}${!visible?'<small>Скрыт вручную</small>':stock===0&&index<variants.length?'<small>Скрыт на витрине · нет остатка</small>':''}</span>
+  const flavors=product.flavor_options??[];
+  const rows=flavors.filter(option=>option.stock!==0||!option.hide_empty).map(({name,stock})=>`<li>
+      <span>${e(name)}</span>
       <strong>${stock===null?'—':units(stock)+' шт.'}</strong>
-      ${index<variants.length?`<button type="button" class="icon-button danger product-variant-remove" data-action="delete-product-variant"
-        data-id="${product.id}" data-value="${e(name)}" aria-label="Удалить вкус: ${e(name)}">${icon('close')}</button>`:''}
-    </li>`;
-  }).join('')}</ul>
-    ${variants.length&&!product.flavor_stock_tracked?`<p class="tg-catalog-note">Остаток ведётся по товару целиком: ${units(product.stock)} шт.</p>`:''}
+      <button type="button" class="icon-button danger product-variant-remove" data-action="hide-empty-flavor"
+        data-id="${product.id}" data-value="${e(name)}" aria-label="Убрать вкус: ${e(name)}" ${stock!==0?'disabled':''}>${icon('close')}</button>
+    </li>`);
+  if(product.unassigned_stock>0||!flavors.length){
+    rows.push(`<li><span>${flavors.length?'Без выбора вкуса':'Общий остаток'}</span><strong>${units(product.unassigned_stock??product.stock)} шт.</strong></li>`);
+  }
+  return `${rows.length?`<ul class="tg-product-facts">${rows.join('')}</ul>`:'<p class="tg-catalog-note">Вкусов в списке нет.</p>'}
+    ${flavors.length&&!product.flavor_stock_tracked?`<p class="tg-catalog-note">Остаток ведётся по товару целиком: ${units(product.stock)} шт.</p>`:''}
     <form class="product-variant-add" id="product-variant-form" data-id="${product.id}">
       <label class="sr-only" for="product-variant-name">Название вкуса</label>
       <input id="product-variant-name" name="name" type="text" maxlength="80" placeholder="Название вкуса" required>

@@ -63,6 +63,8 @@ function imageValue(value, allowLegacy=false) {
 }
 
 export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/shop.db'), secureCookie=process.env.COOKIE_SECURE==='true',botToken=process.env.BOT_TOKEN||'',profileBotToken=process.env.PROFILE_BOT_TOKEN||'',orderBotToken=process.env.ORDER_BOT_TOKEN||'',orderChatId=process.env.ORDER_CHAT_ID||'',orderManagerUsernames=process.env.ORDER_MANAGER_USERNAMES||'',telegramFetch=fetch,pushSend}={}) {
+  botToken=botToken.trim();
+  profileBotToken=profileBotToken.trim();
   orderBotToken=orderBotToken.trim();
   const profileToken=botToken||profileBotToken;
   const db=openDatabase(dbPath);
@@ -83,7 +85,14 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
   const reviewMedia=createReviewMedia(db,{directory:resolve(dirname(dbPath),'review-media'),botToken:profileToken,fail});
   const storefrontReviews=createStorefrontReviews(db,{botToken,fail,serialize:rows=>reviewMedia.serialize(rows,{publicView:true})});
   const notifier=createOrderNotifier(db,{token:orderBotToken,chatId:orderChatId,usernames:orderManagerUsernames,
-    getManagerChatId:()=>getSettings('shop').managerTelegramId,fetchImpl:telegramFetch});
+    getManagerChatId:()=>getSettings('shop').managerTelegramId,fetchImpl:telegramFetch,
+    onManagerChat(chat,username){
+      if(!telegramUsernamePattern.test(username||''))return;
+      const shop=getSettings('shop');
+      if(shop.managerTelegramId!==chat||shop.managerTelegramUsername)return;
+      shop.managerTelegramUsername=username;
+      db.prepare("UPDATE settings SET value=? WHERE key='shop'").run(JSON.stringify(shop));
+    }});
   function createProduct(b) {
     const key=b.request_key===undefined?null:str(b.request_key,'Ключ товара',80);
     const existing=key?db.prepare('SELECT id,deleted FROM products WHERE create_key=?').get(key):null;
@@ -467,7 +476,7 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
           return json(res,200,{ok:true});
         }
         const productVariants=path.match(/^\/api\/products\/(\d+)\/flavors$/);
-        if(productVariants&&['POST','DELETE'].includes(method)){
+        if(productVariants&&['POST','PATCH','DELETE'].includes(method)){
           const {name}=await body(req);
           if(getAdminSession(req)?.token!==session.token)fail(401,'Войдите в аккаунт администратора.');
           const id=Number(productVariants[1]),variant=flavorName(name,str,fail);
@@ -479,6 +488,12 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
             if(inventory.flavors.size>=50)fail(400,'Можно добавить до 50 вкусов.');
             if(!inventory.flavors.size)inventory.tracked=true;
             inventory.flavors.set(variant,{name:variant,stock:0,markup:0,...(!inventory.tracked?{awaiting_stock:true}:{})});
+          }else if(method==='PATCH'){
+            const option=inventory.flavors.get(variant);
+            if(!option)fail(404,'Вкус не найден.');
+            if(option.stock!==0||!inventory.tracked&&!option.awaiting_stock)fail(409,'Можно убрать вкус с нулевым остатком.');
+            option.hide_empty=true;
+            delete option.visible;
           }else{
             const option=inventory.flavors.get(variant);
             if(!option)fail(404,'Вкус не найден.');

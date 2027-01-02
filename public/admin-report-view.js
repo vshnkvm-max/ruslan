@@ -10,6 +10,7 @@ const icons={
   cash:'M3 6h18v12H3V6Zm9 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
   packageIn:'M4 12v8h16v-8M12 3v11m-4-4 4 4 4-4',
   remove:'M5 6h14M9 6V4h6v2M7 6l1 14h8l1-14m-7 5h4',
+  edit:'m16 3 5 5-12 12-6 1 1-6z M14 5l5 5',
   truck:'M3 6h12v11H3V6Zm12 4h4l2 3v4h-6M7 17v2m11-2v2',
   map:'M12 21s6-5 6-11a6 6 0 0 0-12 0c0 6 6 11 6 11Zm0-13a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
   person:'M4 20c0-4 3-6 8-6s8 2 8 6M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
@@ -24,7 +25,7 @@ export function animateAdmin(element,keyframes,duration=240) {
 }
 
 export function stockVariants(product) {
-  const options=product.flavor_options;
+  const options=product.flavor_options?.filter(option=>option.stock!==0||!option.hide_empty);
   if(!options?.length)return '';
   const shared=!product.flavor_stock_tracked;
   const unassigned=!shared && product.unassigned_stock>0;

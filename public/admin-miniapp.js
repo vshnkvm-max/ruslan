@@ -1,6 +1,7 @@
 import { measures, periods, reportToday } from './admin-report.js';
 import { adminIcon, animateAdmin, currency, escapeHtml, statisticsChart, stockVariants, units } from './admin-report-view.js';
 import { createDocumentSheet } from './admin-document-sheet.js';
+import { catalogSortModes, sortCatalogProducts } from './admin-catalog-view.js';
 import { readMiniappSession, saveMiniappSession } from './admin-miniapp-session.js';
 
 const $ = selector => document.querySelector(selector);
@@ -113,8 +114,7 @@ function renderProductRows() {
   const query=state.productQuery.trim().toLocaleLowerCase('ru');
   const items=state.products.filter(product=>(!state.category||product.category===state.category)&&
     (!query||[product.name,product.category].some(text=>text.toLocaleLowerCase('ru').includes(query))));
-  if(state.productSort==='name')items.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
-  if(state.productSort==='price')items.sort((a,b)=>a.price-b.price);
+  sortCatalogProducts(items,state.productSort);
   $('#report-list').innerHTML=items.length?`<div class="record-group">${items.map(product=>`<article class="list-card catalog-row">
     <div class="list-title">
       <span class="record-icon">${adminIcon('box')}</span>
@@ -250,15 +250,14 @@ function render() {
       ${searchField('product-query','Поиск товара','Поиск товара',state.productQuery)}
       <select id="product-category" aria-label="Категория">${optionsAt([['','Все категории'],...categories().map(name=>[name,name])],state.category)}</select>
     </div>
-    <details class="compact-product-sort">
-     <summary>Сортировка товаров</summary>
-     <label>Порядок списка<select id="product-sort">${optionsAt([['manual','По позиции'],['name','По названию'],['price','По цене']],state.productSort)}</select></label>
-     ${state.products.length?`<form id="product-position" class="sheet-form">
+    <div class="compact-product-sort">
+     <label>Сортировка<select id="product-sort">${optionsAt(catalogSortModes.map(({id,label})=>[id,label]),state.productSort)}</select></label>
+     ${state.products.length?`<details><summary>Изменить позицию товара</summary><form id="product-position" class="sheet-form">
       <label>Товар<select name="product_id">${state.products.map(product=>`<option value="${product.id}" data-sort-order="${product.sort_order}">${escapeHtml(product.name)}</option>`).join('')}</select></label>
       <label>Позиция в каталоге<input name="sort_order" type="number" min="0" max="1000000" step="1" value="${state.products[0].sort_order}" required></label>
       <button type="submit" class="admin-secondary">Сохранить порядок</button>
-     </form>`:''}
-    </details><div id="report-list"></div>`;
+     </form></details>`:''}
+    </div><div id="report-list"></div>`;
     renderProductRows();
     return;
   }
