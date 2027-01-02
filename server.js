@@ -628,9 +628,10 @@ export function createApp({dbPath=process.env.DB_PATH || resolve(root,'.data/sho
             fail(400,'Укажите числовой Telegram ID менеджера, например 123456789.');
           }
           shop.managerTelegramId=managerId;
-          const managerUsername=str(b.managerTelegramUsername??saved.managerTelegramUsername??'','Username менеджера',33,false).replace(/^@/,'');
+          const savedUsername=saved.managerTelegramUsername??'';
+          const managerUsername=str(b.managerTelegramUsername??savedUsername,'Username менеджера',33,false).replace(/^@/,'');
           if(managerUsername&&!telegramUsernamePattern.test(managerUsername))fail(400,'Проверьте username менеджера в Telegram.');
-          shop.managerTelegramUsername=managerUsername;
+          shop.managerTelegramUsername=managerId!==managerIdOf(saved)&&managerUsername===savedUsername?'':managerUsername;
           saveShop(shop,saved,session,b.managerTelegramId!==undefined);
           return json(res,200,{ok:true});
         }

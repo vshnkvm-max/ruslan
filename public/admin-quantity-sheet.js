@@ -151,7 +151,7 @@ export function createQuantitySheet() {
       if(!readPrice()||!readQuantity())return;
       const current=edit;
       openVariantBulk({
-        knownNames:current.line.product.flavor_options.map(option=>option.name),
+        knownOptions:current.line.product.flavor_options,
         current:current.line.variants??[],
         save(rows){
           if(edit!==current)return;

@@ -9,6 +9,7 @@ import webPush from 'web-push';
 import { createApp } from '../server.js';
 import { digest } from '../lib/auth.js';
 import { createOrderNotifier } from '../lib/order-notifications.js';
+import { mergeVariantList, parseVariantList } from '../public/variant-bulk.js';
 const directory = mkdtempSync(join(tmpdir(), 'shop-checkout-')), botToken = 'test-only:main-bot';
 let app, base;
 const pushAttempts = [], telegramCalls = [];
@@ -248,6 +249,17 @@ test('purchases stock and price flavors independently and reverse only the recor
   assert.equal((await request(path,'DELETE',undefined,true)).status,200);
   assert.equal(stock(id),1);
   assert.deepEqual(await stocks(),[]);
+});
+
+test('pasting a removed draft flavor restores its catalog name and markup', () => {
+  const known=[{name:'Мята',stock:0,markup:45}];
+  const {entries,errors}=parseVariantList('мята 2\nЧерника 1',known);
+  assert.deepEqual(errors,[]);
+  assert.equal(entries[0].option,known[0]);
+  assert.deepEqual(mergeVariantList([],entries),[
+    {name:'Мята',stock:0,markup:45,originalMarkup:45,quantity:2},
+    {name:'Черника',stock:0,markup:0,originalMarkup:0,quantity:1}
+  ]);
 });
 
 test('validates and preserves the meeting date in the order, history and manager notification', async () => {

@@ -1,7 +1,7 @@
 import { enableReviewPhotoViewer } from './review-photo.js';
 import { documentDay, documentParties, documentTimestamp, orderRevenueTimestamp } from './document-dates.js';
 import { deliveryDefaults } from './checkout-delivery.js';
-import { openVariantBulk } from './variant-bulk.js';
+import { draftFlavor, findFlavor, openVariantBulk } from './variant-bulk.js';
 import { loyaltyDefaults, orderCashback } from './checkout-loyalty.js';
 import { paymentDefaults } from './checkout-payment.js';
 import { inventoryReport, periods, reportToday } from './admin-report.js';
@@ -1273,9 +1273,10 @@ function addPurchaseFlavor(id){
  const name=input.value.trim().normalize('NFC');
  if(!name){input.focus();return;}
  const rows=item.flavors??editableDocumentFlavors(item);
- if(rows.some(row=>row.name.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru')))throw new Error('Вкус с таким названием уже есть.');
+ if(findFlavor(rows,name))throw new Error('Вкус с таким названием уже есть.');
  if(rows.length>=50)throw new Error('Добавьте до 50 вкусов.');
- item.flavors=[...rows,{name,quantity:0,markup:0,originalMarkup:0}];
+ const option=findFlavor(documentProduct(item)?.flavor_options??[],name);
+ item.flavors=[...rows,{...draftFlavor(name,option),quantity:0}];
  item.quantity=item.flavors.reduce((total,row)=>total+row.quantity,0);
  renderPurchaseRows();
  $(`[data-document-flavor="quantity"][data-index="${rows.length}"]`).focus();
@@ -1285,7 +1286,7 @@ function bulkPurchaseFlavors(id){
  const item=currentDraft.items.find(item=>item.product_id===id);
  if(!item||purchaseKind!=='purchase'||purchaseLocked())return;
  openVariantBulk({
-  knownNames:documentProduct(item)?.flavors??[],
+  knownOptions:documentProduct(item)?.flavor_options??[],
   current:item.flavors??editableDocumentFlavors(item),
   save(rows){
    if(purchaseDraft!==currentDraft||!$('#purchase-form'))return;

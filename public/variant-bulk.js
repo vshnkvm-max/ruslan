@@ -2,8 +2,8 @@ import { escapeHtml } from './admin-report-view.js';
 
 const keyFor = name => name.normalize('NFC').toLocaleLowerCase('ru');
 
-export function parseVariantList(text, knownNames) {
-  const known = new Set(knownNames.map(keyFor));
+export function parseVariantList(text, knownOptions) {
+  const known = new Map(knownOptions.map(option=>[keyFor(option.name),option]));
   const seen = new Set();
   const entries = [], errors = [];
   for (const [index, raw] of text.split(/\r?\n/).entries()) {
@@ -23,7 +23,8 @@ export function parseVariantList(text, knownNames) {
       continue;
     }
     seen.add(key);
-    entries.push({name,quantity,existing:known.has(key)});
+    const option=known.get(key);
+    entries.push({name:option?.name??name,quantity,option});
   }
   return {entries,errors};
 }
@@ -32,7 +33,7 @@ export function mergeVariantList(current, entries) {
   const merged=new Map(current.map(row=>[row.name===null?null:keyFor(row.name),{...row}]));
   for (const entry of entries) {
     const key=keyFor(entry.name);
-    const row=merged.get(key)??{name:entry.name,stock:0,markup:0,originalMarkup:0};
+    const row=merged.get(key)??draftFlavor(entry.name,entry.option);
     merged.set(key,{...row,quantity:entry.quantity});
   }
   const rows=[...merged.values()];
@@ -41,7 +42,17 @@ export function mergeVariantList(current, entries) {
   return rows;
 }
 
-export function openVariantBulk({knownNames,current,save}) {
+export function draftFlavor(name, option) {
+  const markup=option?.markup??0;
+  return {name:option?.name??name,stock:option?option.stock:0,markup,originalMarkup:markup};
+}
+
+export function findFlavor(options, name) {
+  const key=keyFor(name);
+  return options.find(option=>option.name!==null&&keyFor(option.name)===key);
+}
+
+export function openVariantBulk({knownOptions,current,save}) {
   const trigger=document.activeElement;
   const dialog=document.createElement('dialog');
   dialog.className='variant-bulk-dialog';
@@ -58,11 +69,11 @@ export function openVariantBulk({knownNames,current,save}) {
   const sortLabels=['как в списке','сначала новые','сначала добавленные'];
   let sorting=0, rows=null, focusTarget=trigger;
   function refresh() {
-    const {entries,errors}=parseVariantList(input.value,knownNames);
-    const preview=sorting?entries.slice().sort((a,b)=>(Number(a.existing)-Number(b.existing))*(sorting===1?1:-1)):entries;
-    list.innerHTML=preview.map(({name,quantity,existing})=>
-      '<li><span>'+escapeHtml(name)+'</span><strong>'+quantity+'</strong><span class="variant-bulk-mark '+(existing?'known':'new')+
-      '" aria-label="'+(existing?'Уже есть':'Новый вкус')+'">'+(existing?'✓':'+')+'</span></li>').join('');
+    const {entries,errors}=parseVariantList(input.value,knownOptions);
+    const preview=sorting?entries.slice().sort((a,b)=>(Number(Boolean(a.option))-Number(Boolean(b.option)))*(sorting===1?1:-1)):entries;
+    list.innerHTML=preview.map(({name,quantity,option})=>
+      '<li><span>'+escapeHtml(name)+'</span><strong>'+quantity+'</strong><span class="variant-bulk-mark '+(option?'known':'new')+
+      '" aria-label="'+(option?'Уже есть':'Новый вкус')+'">'+(option?'✓':'+')+'</span></li>').join('');
     sort.textContent='Сортировка: '+sortLabels[sorting];
     sort.disabled=entries.length<2;
     rows=null;

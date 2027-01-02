@@ -99,11 +99,18 @@ test('Telegram retry_after is respected and send failures persist a specific saf
   f.db.prepare("INSERT INTO customers(id,name,username,email,city,joined,referral_code) VALUES (1,'Buyer','','','','now','CODE')").run();
   f.db.prepare("INSERT INTO orders(id,customer_id,status,delivery,address,created_at) VALUES (1,1,'new','','','now')").run();
   f.db.prepare('INSERT INTO order_notifications(order_id,messages) VALUES (1,?)').run(JSON.stringify(['Order']));
-  const notifier = createOrderNotifier(f.db, { token, chatId: '101', fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({ ok: false, error_code: 429, description: token, parameters: { retry_after: 120 } }) }) });
+  let limited=true;
+  const notifier = createOrderNotifier(f.db, { token, chatId: '101', fetchImpl: async () => limited
+    ? Response.json({ok:false,error_code:429,description:token,parameters:{retry_after:120}},{status:429})
+    : Response.json({ok:true,result:{username:'test_admin_bot'}}) });
   try {
     const before = Date.now(); await notifier.flush();
     const notification = f.db.prepare('SELECT * FROM order_notification_deliveries WHERE order_id=1').get();
     assert.ok(notification.next_attempt_at >= before + 120000); assert.match(notification.last_error, /частоту запросов/); assert.doesNotMatch(notification.last_error, /SECRET/);
+    limited=false;
+    assert.equal((await notifier.testDelivery()).ok,true);
+    await notifier.flush();
+    assert.deepEqual(f.db.prepare('SELECT * FROM order_notification_deliveries WHERE order_id=1').get(),notification);
   } finally { notifier.stop(); f.close(); }
 });
 

@@ -1,7 +1,7 @@
 import { documentDay, documentParties } from './document-dates.js';
 import { adminIcon, animateAdmin, currency, escapeHtml as e, units } from './admin-report-view.js';
 import { createQuantitySheet } from './admin-quantity-sheet.js';
-import { openVariantBulk } from './variant-bulk.js';
+import { draftFlavor, findFlavor, openVariantBulk } from './variant-bulk.js';
 
 const documentTypes={
   sale:{label:'Продажа',party:'Покупатель',field:'customer'},
@@ -328,7 +328,7 @@ export function createDocumentSheet({api, data, afterChange}) {
     const id=Number(button.closest('[data-line]')?.dataset.line);
     if(button.hasAttribute('data-line-bulk')){
       const line=draft.lines.get(id);
-      openVariantBulk({knownNames:line.product.flavor_options.map(option=>option.name),current:line.variants??[],save(rows){
+      openVariantBulk({knownOptions:line.product.flavor_options,current:line.variants??[],save(rows){
         line.variants=rows;
         renderLines();
         return content.querySelector(`[data-line="${id}"] [data-line-bulk]`);
@@ -359,8 +359,9 @@ export function createDocumentSheet({api, data, afterChange}) {
       if(!name){input.focus();return;}
       const line=draft.lines.get(id);
       const options=line.variants??[];
-      if(options.length>=50||options.some(option=>option.name.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru'))){showError('Проверьте название вкуса. Можно добавить до 50 разных вкусов.');return;}
-      line.variants=[...options,{name,stock:0,quantity:1,markup:0}];
+      if(options.length>=50||findFlavor(options,name)){showError('Проверьте название вкуса. Можно добавить до 50 разных вкусов.');return;}
+      const option=findFlavor(line.product.flavor_options,name);
+      line.variants=[...options,{...draftFlavor(name,option),quantity:1}];
       renderLines();
     }
   });

@@ -14,6 +14,10 @@ export function documentTimestamp({ document_date, created_at }) {
 }
 
 export function orderRevenueTimestamp({ completed_at, created_at, meeting_date }) {
-  if (completed_at && completed_at !== created_at) return completed_at;
-  return documentTimestamp({ document_date: meeting_date, created_at });
+  if (completed_at !== created_at && Number.isFinite(Date.parse(completed_at))) return completed_at;
+  const scheduled = new Date(meeting_date + 'T00:00:00+03:00');
+  if (!Number.isFinite(scheduled.getTime()) || documentDay(scheduled) !== meeting_date) return created_at;
+  return Number.isFinite(Date.parse(created_at)) && documentDay(created_at) === meeting_date
+    ? created_at
+    : scheduled.toISOString();
 }

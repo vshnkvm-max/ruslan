@@ -288,6 +288,7 @@ try {
   assert.equal(await purchaseQuantity.evaluate(input=>input.readOnly),true);
   await admin.locator('[data-action="purchase-options"][data-id="1"]').click();
   await admin.locator('[data-action="purchase-options"][data-id="1"]').click();
+  await admin.getByRole('button',{name:'Убрать из закупки: Ягода',exact:true}).click();
   await admin.getByRole('button',{name:'Вставить список',exact:true}).click();
   const bulk=admin.getByRole('dialog',{name:'Массовый ввод вкусов'});
   await bulk.getByRole('textbox').fill('Ягода 1\nМята 2\nБез запаса 1');
@@ -299,7 +300,7 @@ try {
   assert.match(await bulk.locator('li').first().innerText(),/Ягода/);
   await bulk.getByRole('button',{name:'Отмена',exact:true}).click();
   await admin.getByRole('button',{name:'Вставить список',exact:true}).click();
-  await bulk.getByRole('textbox').fill('Ягода 1\nМята 2');
+  await bulk.getByRole('textbox').fill('ягода 1\nМята 2');
   await bulk.getByRole('button',{name:'Сохранить',exact:true}).click();
   assert.equal(await purchaseQuantity.inputValue(),'3');
   await admin.getByRole('spinbutton',{name:'Наценка: Ягода',exact:true}).fill('100');

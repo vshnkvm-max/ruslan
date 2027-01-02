@@ -50,6 +50,8 @@ test('completed orders use the Moscow completion day and legacy orders use the s
   const actual=inventoryReport(data,'day','2027-01-02');
   assert.deepEqual(actual.metrics,{revenue:1500,cost:500,profit:1000,average:1500});
   assert.equal(actual.buckets[0].revenue,1500);
+  const legacy={...data,orders:[{...order,meeting_date:'2027-02-31'}]};
+  assert.equal(inventoryReport(legacy,'day','2026-12-31').metrics.revenue,1500);
 });
 
 const storefrontToken='1010000002:test-storefront';
@@ -316,6 +318,8 @@ test('only the configured manager can sign in through the admin bot, and changin
 
     assert.equal(shop.managerSessionVersion,undefined);
     assert.equal((await setManager('72',headers)).status,200);
+    const updated=await fetch(base+'/api/bootstrap',{headers}).then(r=>r.json());
+    assert.equal(updated.shop.managerTelegramUsername,'');
     assert.equal((await launch({init_data})).status,403);
     assert.equal((await launch({init_data:storefrontData(72,orderBotToken)})).status,200);
     assert.equal(await getStatus(autoHeaders),401);
